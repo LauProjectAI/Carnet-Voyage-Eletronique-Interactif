@@ -152,6 +152,29 @@
         justify-content: space-between;
       }
     }
+    .girardot-admin-dialog {
+      border: none;
+      padding: 0;
+      border-radius: 18px;
+      width: min(680px, calc(100vw - 24px));
+      max-height: 90dvh;
+      margin: auto;
+      box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.35);
+      overflow: hidden;
+    }
+    .girardot-admin-dialog[open] {
+      display: flex;
+      flex-direction: column;
+    }
+    .girardot-admin-dialog:modal {
+      overscroll-behavior: contain;
+    }
+    .girardot-admin-dialog::backdrop {
+      background: rgba(15, 23, 42, 0.65);
+      backdrop-filter: blur(4px);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
   </style>
 </head>
 <body class="admin-body">
@@ -241,14 +264,17 @@
         <p style="font-size:0.8rem; color:#047857; margin-bottom:8px;">
           Lien complet pour vos clients (étapes, conciergerie, coffre-fort, météo).
         </p>
-        <div style="display:flex; gap:8px;">
-          <input type="text" id="client-share-link" class="form-control" readonly style="background:white; font-size:0.75rem; font-family:monospace;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <input type="text" id="client-share-link" class="form-control" readonly style="background:white; font-size:0.75rem; font-family:monospace; flex:1 1 180px;">
           <button id="copy-share-btn" class="btn-secondary" style="white-space:nowrap; padding:5px 12px; font-size:0.78rem;">
             <i class="fa-solid fa-copy"></i> Copier
           </button>
           <a id="preview-client-link" href="index.html" target="_blank" class="btn-save-main" style="white-space:nowrap; padding:6px 12px; font-size:0.8rem; text-decoration:none;">
             <i class="fa-solid fa-eye"></i> Ouvrir
           </a>
+          <button type="button" id="btn-send-client-email" onclick="openSendClientEmailModal()" class="btn-save-main" style="white-space:nowrap; padding:6px 13px; font-size:0.8rem; background:#0284c7; box-shadow:0 3px 10px rgba(2,132,199,0.25);" title="Générer un e-mail personnalisé avec le lien du carnet de voyage">
+            <i class="fa-solid fa-paper-plane"></i> Envoyer Client
+          </button>
         </div>
         <div id="copy-feedback" style="font-size:0.72rem; color:#059669; font-weight:bold; margin-top:4px;"></div>
       </div>
@@ -284,6 +310,7 @@
       <button onclick="switchAdminTab('freetime')"><i class="fa-solid fa-compass"></i> Suggestions</button>
       <button onclick="switchAdminTab('concierge')"><i class="fa-solid fa-bell-concierge"></i> Conciergerie IA</button>
       <button onclick="switchAdminTab('contacts')"><i class="fa-solid fa-phone"></i> Contacts & Pratique</button>
+      <button type="button" onclick="switchAdminTab('access')"><i class="fa-solid fa-user-lock"></i> Voyageurs &amp; Accès</button>
     </div>
 
     <!-- FORM -->
@@ -291,7 +318,7 @@
 
       <!-- 1. GENERAL & VOLS -->
       <div id="adm-sec-general" class="admin-section">
-        <div class="section-box" style="border-left:4px solid var(--accent-gold); background:#fffbeb; margin-bottom:20px; padding:14px 16px;">
+        <div class="section-box" style="border-left:4px solid var(--accent-gold); background:#fffbeb; margin-bottom:14px; padding:14px 16px;">
           <div class="form-row" style="margin-bottom:0;">
             <div class="form-group" style="margin-bottom:0;">
               <label style="font-weight:800; color:#92400e; font-size:0.9rem;">
@@ -309,6 +336,79 @@
             </div>
           </div>
         </div>
+
+        <div class="section-box" style="border-left:4px solid #144534; background:#f0fdf4; margin-bottom:14px; padding:14px 16px;">
+          <div class="form-row" style="margin-bottom:0;">
+            <div class="form-group" style="margin-bottom:0;">
+              <label style="font-weight:800; color:#144534; font-size:0.9rem;">
+                <i class="fa-solid fa-user-lock" style="color:#144534;"></i> Contrôle d'Accès au Carnet (Mode Hybride) :
+              </label>
+              <select id="adm-access-mode" class="form-control" style="font-weight:700; background:white; border-color:#86efac;">
+                <option value="public">Accès libre par lien direct (?id=...) — Idéal démo / test</option>
+                <option value="protected">Accès protégé par Identifiant + Mot de passe (Voyageurs &amp; Conducteurs)</option>
+              </select>
+              <small style="color:#166534; font-size:0.75rem; display:block; margin-top:4px;">
+                🔐 En mode protégé, seuls les voyageurs et conducteurs inscrits sur ce départ (ou les comptes de test) peuvent ouvrir le carnet.
+              </small>
+            </div>
+          </div>
+        </div>
+
+        <details class="section-box" style="border-left:4px solid #7c3aed; background:#faf5ff; margin-bottom:20px; padding:12px 16px;">
+          <summary style="font-weight:800; color:#5b21b6; font-size:0.9rem; cursor:pointer; display:flex; align-items:center; gap:8px;">
+            <i class="fa-solid fa-palette" style="color:#7c3aed;"></i> Personnalisation Visuelle / Marque Blanche (Groupe, CE, Club)
+          </summary>
+          <div style="margin-top:12px;">
+            <div class="form-row">
+              <div class="form-group">
+                <label>Nom du groupe / partenaire / club :</label>
+                <input type="text" id="adm-brand-name" class="form-control" placeholder="Ex: Élan Chalon, CE Michelin, Association...">
+              </div>
+              <div class="form-group">
+                <label>Couleurs du thème (Principale &amp; Accent) :</label>
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                  <label style="margin:0; font-size:0.78rem; display:inline-flex; align-items:center; gap:6px;">
+                    Principale <input type="color" id="adm-brand-primary" value="#144534" style="width:38px; height:32px; border:1px solid #cbd5e1; border-radius:6px; cursor:pointer;">
+                  </label>
+                  <label style="margin:0; font-size:0.78rem; display:inline-flex; align-items:center; gap:6px;">
+                    Accent <input type="color" id="adm-brand-accent" value="#c29958" style="width:38px; height:32px; border:1px solid #cbd5e1; border-radius:6px; cursor:pointer;">
+                  </label>
+                  <button type="button" onclick="resetAdminBrandingColors()" class="btn-secondary" style="font-size:0.75rem; padding:5px 10px;">
+                    Couleurs Girardot
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label>Logo partenaire (URL ou image importée) :</label>
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <input type="text" id="adm-brand-logo" class="form-control" placeholder="URL ou image importée..." oninput="updateBrandLogoPreview(this.value)">
+                  <input type="file" id="adm-brand-logo-file" accept="image/*" style="display:none;" onchange="handleBrandLogoUpload(event)">
+                  <button type="button" onclick="document.getElementById('adm-brand-logo-file').click()" class="btn-secondary" style="white-space:nowrap; font-size:0.75rem; padding:6px 10px;">
+                    <i class="fa-solid fa-upload"></i> Importer
+                  </button>
+                  <button type="button" onclick="clearBrandLogo()" class="btn-secondary" style="white-space:nowrap; font-size:0.75rem; padding:6px 10px; color:#dc2626;">
+                    Effacer
+                  </button>
+                  <div id="adm-brand-logo-preview" style="width:46px; height:36px; border-radius:6px; border:1px solid #cbd5e1; background:white; display:flex; align-items:center; justify-content:center; flex-shrink:0; overflow:hidden;">
+                    <i class="fa-solid fa-image" style="color:#94a3b8;"></i>
+                  </div>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>Message d'accueil du groupe (optionnel) :</label>
+                <input type="text" id="adm-brand-welcome" class="form-control" placeholder="Ex: Bienvenue dans votre carnet officiel Élan Chalon !">
+              </div>
+            </div>
+
+            <label style="display:inline-flex; align-items:center; gap:8px; font-size:0.82rem; font-weight:700; color:#4c1d95; cursor:pointer; margin:0;">
+              <input type="checkbox" id="adm-brand-hide-girardot">
+              Marque blanche complète (masquer « Voyages Girardot » dans l'en-tête au profit du nom partenaire)
+            </label>
+          </div>
+        </details>
 
         <h3 style="font-size:1.1rem; color:var(--primary-dark); margin-bottom:14px;">1. Informations Générales du Séjour</h3>
         
@@ -413,9 +513,12 @@
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
           <div>
             <h3 style="font-size:1.1rem; color:var(--primary-dark); margin:0;">2. Programme Jour par Jour</h3>
-            <p style="font-size:0.8rem; color:#64748b; margin:2px 0 0;">Gérez chaque journée et détaillez les visites et horaires précis.</p>
+            <p style="font-size:0.8rem; color:#64748b; margin:2px 0 0;">Gérez chaque journée, détaillez les visites ou regroupez les jours de séjour libre (Jour X à Y).</p>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="btn-admin-toggle-grouping" onclick="toggleStayGroupingPanel()" class="btn-secondary" style="font-size:0.8rem; padding:6px 14px; background:#eef2ff; color:#4338ca; border-color:#a5b4fc; font-weight:700;" title="Regrouper des journées de séjour (ex: Jour 2 à 4, Jour 6 à 7) tout en conservant le Jour 1 et le dernier jour">
+              <i class="fa-solid fa-layer-group"></i> Regrouper des jours (Séjour / City-break)
+            </button>
             <button type="button" onclick="openPartnerEnrichModal()" class="btn-secondary" style="font-size:0.8rem; padding:6px 14px; background:#eff6ff; color:#1d4ed8; border-color:#93c5fd; font-weight:700;" title="Ajouter des détails aux visites du programme via un PDF complémentaire sans jamais modifier l'ordre des journées ni l'ordre des visites">
               <i class="fa-solid fa-file-pdf"></i> PDF pour enrichir le texte du programme
             </button>
@@ -427,6 +530,7 @@
             </button>
           </div>
         </div>
+        <div id="adm-stay-grouping-panel" style="display:none; margin-bottom:18px;"></div>
         <div id="adm-days-list"></div>
       </div>
 
@@ -576,11 +680,16 @@
 
       <!-- 3. HOTELS -->
       <div id="adm-sec-hotels" class="admin-section" style="display:none;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:16px;">
           <h3 style="font-size:1.1rem; color:var(--primary-dark);"><i class="fa-solid fa-bed" style="color:var(--accent-gold); margin-right:6px;"></i> 3. Hébergement (Hôtels ou Navire)</h3>
-          <button type="button" onclick="addNewHotel()" class="btn-secondary" style="font-size:0.8rem; padding:6px 12px;">
-            <i class="fa-solid fa-plus"></i> Ajouter un hébergement
-          </button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="btn-open-hotel-enrich" onclick="openHotelEnrichModal(-1)" class="btn-secondary" style="font-size:0.8rem; padding:6px 12px; background:#f5f3ff; color:#6d28d9; border-color:#ddd6fe; font-weight:800;">
+              <i class="fa-solid fa-wand-magic-sparkles"></i> Importer fiche hôtel (PDF / Word / IA)
+            </button>
+            <button type="button" onclick="addNewHotel()" class="btn-secondary" style="font-size:0.8rem; padding:6px 12px;">
+              <i class="fa-solid fa-plus"></i> Ajouter un hébergement
+            </button>
+          </div>
         </div>
         <div id="adm-hotels-list"></div>
       </div>
@@ -675,10 +784,12 @@
               Génère ou met à jour les adresses de restaurants, visites libres, change et transports pour la destination en cours.
             </p>
           </div>
-          <button type="button" onclick="triggerAiConciergeGeneration()" class="btn-save-main" style="background:var(--accent-gold); color:var(--primary-dark); padding:10px 18px; font-size:0.88rem; box-shadow:none;">
+          <button type="button" id="btn-trigger-ai-concierge" onclick="triggerAiConciergeGeneration()" class="btn-save-main" style="background:var(--accent-gold); color:var(--primary-dark); padding:10px 18px; font-size:0.88rem; box-shadow:none;">
             <i class="fa-solid fa-robot"></i> Régénérer via IA
           </button>
         </div>
+
+        <div id="adm-concierge-ai-status" style="display:none; margin-bottom:16px; padding:12px 14px; border-radius:12px; font-size:0.84rem; line-height:1.45;"></div>
 
         <div id="adm-concierge-modules-list"></div>
       </div>
@@ -708,6 +819,102 @@
         <div id="adm-practical-list"></div>
       </div>
 
+      <!-- 6. VOYAGEURS & ACCÈS (ID, MDP, PERSONNALISATION, LOGITO & PUBLIPOSTAGE) -->
+      <div id="adm-sec-access" class="admin-section" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+          <div>
+            <h3 style="font-size:1.15rem; color:var(--primary-dark); margin:0; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <i class="fa-solid fa-user-lock" style="color:var(--accent-gold);"></i>
+              Gestion des Voyageurs, Accès &amp; Équipe Pro
+              <span id="adm-access-status-badge"></span>
+            </h3>
+            <p style="font-size:0.8rem; color:#64748b; margin:4px 0 0;">
+              Fiches individuelles (ID, MDP, prise en charge, siège, chambre, options, billets nominatifs), import LogiTO et export CSV publipostage.
+            </p>
+          </div>
+          <button type="button" id="btn-publish-access-github" onclick="publishAccessRegistryButtonClick()" class="btn-save-main" style="background:#0f172a; color:#38bdf8; padding:8px 16px; font-size:0.82rem; border:1px solid #334155;">
+            <i class="fa-brands fa-github"></i> Publier les accès sur GitHub
+          </button>
+        </div>
+
+        <!-- Sous-onglets Voyageurs vs Équipe Pro -->
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px;">
+          <button type="button" id="access-tab-btn-travelers" onclick="switchAccessSubTab('travelers')" class="btn-secondary" style="font-size:0.84rem; padding:8px 16px; font-weight:800; background:#144534; color:white; border:none;">
+            <i class="fa-solid fa-users"></i> Voyageurs de ce départ (<span id="access-count-travelers">0</span>)
+          </button>
+          <button type="button" id="access-tab-btn-staff" onclick="switchAccessSubTab('staff')" class="btn-secondary" style="font-size:0.84rem; padding:8px 16px; font-weight:800; background:#f1f5f9; color:#334155; border:none;">
+            <i class="fa-solid fa-bus"></i> Équipe Conducteurs &amp; Accompagnateurs (<span id="access-count-staff">0</span>)
+          </button>
+        </div>
+
+        <!-- PANNEAU VOYAGEURS -->
+        <div id="adm-access-panel-travelers">
+          <div class="section-box" style="background:#f8fafc; margin-bottom:16px; padding:12px 14px;">
+            <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+              <button type="button" onclick="syncTravelersFromDriverDossier()" class="btn-secondary" style="font-size:0.78rem; padding:7px 12px; background:#eef7f2; color:#144534; border-color:#86efac; font-weight:800;">
+                <i class="fa-solid fa-arrows-rotate"></i> Synchro Passagers / Rooming
+              </button>
+              <button type="button" onclick="triggerLogitoCsvImport()" class="btn-secondary" style="font-size:0.78rem; padding:7px 12px; background:#eff6ff; color:#1d4ed8; border-color:#93c5fd; font-weight:800;">
+                <i class="fa-solid fa-file-csv"></i> Importer CSV LogiTO
+              </button>
+              <input type="file" id="adm-travelers-csv-input" accept=".csv,.txt" style="display:none;" onchange="handleLogitoCsvFileSelected(event)">
+              <button type="button" onclick="downloadLogitoCsvTemplate()" class="btn-secondary" style="font-size:0.78rem; padding:7px 12px;">
+                <i class="fa-solid fa-table"></i> Modèle CSV
+              </button>
+              <button type="button" onclick="addNewTravelerAccount()" class="btn-secondary" style="font-size:0.78rem; padding:7px 12px; background:white; font-weight:700;">
+                <i class="fa-solid fa-user-plus"></i> + Ajouter un voyageur
+              </button>
+              <button type="button" onclick="generateMissingPasswordsForTrip()" class="btn-secondary" style="font-size:0.78rem; padding:7px 12px; background:#fef3c7; color:#92400e; border-color:#fcd34d; font-weight:700;">
+                <i class="fa-solid fa-key"></i> Générer MDP manquants
+              </button>
+              <button type="button" onclick="exportMailMergeCsvClick()" class="btn-save-main" style="font-size:0.78rem; padding:7px 14px; margin-left:auto;">
+                <i class="fa-solid fa-file-export"></i> Exporter CSV Publipostage
+              </button>
+            </div>
+          </div>
+
+          <!-- Barre de recherche, sélection & envoi ciblé -->
+          <div id="adm-access-selection-bar" class="section-box" style="background:linear-gradient(135deg, #f0fdf4 0%, #eff6ff 100%); border:1px solid #bbf7d0; margin-bottom:14px; padding:10px 14px;">
+            <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+              <div style="position:relative; flex:1 1 220px; min-width:190px;">
+                <i class="fa-solid fa-magnifying-glass" style="position:absolute; left:10px; top:50%; transform:translateY(-50%); color:#64748b; font-size:0.78rem; pointer-events:none;"></i>
+                <input type="search" id="adm-access-search-input" class="form-control" oninput="setAccessTravelerSearchFilter(this.value)" placeholder="Rechercher un voyageur (nom, dossier, e-mail)..." style="padding-left:30px; font-size:0.8rem; background:white;">
+              </div>
+              <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+                <button type="button" onclick="selectTravelersForEmail('all')" class="btn-secondary" style="font-size:0.76rem; padding:6px 10px; background:white; font-weight:700;" title="Sélectionner tous les voyageurs affichés">
+                  <i class="fa-solid fa-check-double"></i> Tous
+                </button>
+                <button type="button" onclick="selectTravelersForEmail('unsent')" class="btn-secondary" style="font-size:0.76rem; padding:6px 10px; background:white; color:#0369a1; border-color:#bae6fd; font-weight:700;" title="Sélectionner uniquement ceux pas encore envoyés">
+                  <i class="fa-solid fa-envelope"></i> Non envoyés
+                </button>
+                <button type="button" onclick="selectTravelersForEmail('none')" class="btn-secondary" style="font-size:0.76rem; padding:6px 10px; background:white; color:#64748b;" title="Tout désélectionner">
+                  Aucun
+                </button>
+              </div>
+              <span id="adm-access-selection-count" style="font-size:0.78rem; font-weight:800; color:#144534; background:#dcfce7; padding:5px 10px; border-radius:999px;">0 sélectionné</span>
+              <button type="button" id="btn-send-selected-travelers" onclick="openSendSelectedTravelersFlow()" class="btn-save-main" disabled style="font-size:0.8rem; padding:7px 14px; background:#0284c7; opacity:0.55; cursor:not-allowed;">
+                <i class="fa-solid fa-paper-plane"></i> Envoyer à la sélection (<span id="btn-send-selected-count">0</span>)
+              </button>
+            </div>
+          </div>
+
+          <div id="adm-access-travelers-list"></div>
+        </div>
+
+        <!-- PANNEAU ÉQUIPE PRO -->
+        <div id="adm-access-panel-staff" style="display:none;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
+            <p style="font-size:0.82rem; color:#64748b; margin:0;">
+              Chaque conducteur ou accompagnateur dispose de ses propres identifiants et n'accède qu'aux départs cochés ci-dessous.
+            </p>
+            <button type="button" onclick="addNewStaffAccount()" class="btn-secondary" style="font-size:0.82rem; padding:7px 14px; background:#eff6ff; color:#0369a1; border-color:#93c5fd; font-weight:800;">
+              <i class="fa-solid fa-user-plus"></i> + Ajouter un Conducteur / Accompagnateur
+            </button>
+          </div>
+          <div id="adm-access-staff-list"></div>
+        </div>
+      </div>
+
       <!-- Action buttons -->
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:30px; border-top:1px solid #e2e8f0; padding-top:20px;">
         <button type="button" onclick="resetToDefaultData()" class="btn-secondary" style="color:#dc2626; border-color:#fca5a5;">
@@ -728,6 +935,9 @@
         </button>
         <button type="button" onclick="saveTripDirectToGitHub()" class="btn-save-main" style="background:#0f172a; color:#38bdf8; padding:10px 18px; font-size:0.9rem; border:1px solid #334155;" title="Enregistrer et publier directement ce voyage dans voyages/ sur GitHub">
           <i class="fa-brands fa-github"></i> Publier sur GitHub
+        </button>
+        <button type="button" id="btn-floating-send-client-email" onclick="openSendClientEmailModal()" class="btn-save-main" style="background:#0284c7; padding:10px 18px; font-size:0.9rem; box-shadow:0 4px 12px rgba(2,132,199,0.28);" title="Générer un e-mail personnalisé avec le lien du carnet de voyage">
+          <i class="fa-solid fa-paper-plane"></i> Envoyer Client
         </button>
       </div>
 
@@ -976,6 +1186,8 @@
   </script>
   <script src="storage_service.js"></script>
   <script src="voyages/index_voyages.js"></script>
+  <script src="auth_service.js"></script>
+  <script src="admin_access.js"></script>
   <script src="data.js"></script>
   <script src="cruise_fleet.js"></script>
   <script src="gemini_service.js"></script>
@@ -1128,6 +1340,246 @@
       </div>
     </div>
   </div>
+
+  <!-- MODALE ENVOI E-MAIL CLIENT PERSONNALISÉ (DIALOG NATIF) -->
+  <dialog id="send-client-email-modal" class="girardot-admin-dialog" closedby="any" aria-labelledby="send-email-modal-title">
+    <div style="padding:16px 20px; background:linear-gradient(135deg, #144534 0%, #0d2c21 100%); color:white; display:flex; justify-content:space-between; align-items:center; gap:12px;">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <i class="fa-solid fa-paper-plane" style="color:#e5b869; font-size:1.15rem;" aria-hidden="true"></i>
+        <div>
+          <h1 id="send-email-modal-title" style="margin:0; font-size:1.05rem; font-weight:800; color:white;">Envoyer le carnet au client</h1>
+          <p style="margin:2px 0 0; font-size:0.74rem; color:#cbd5e1;">E-mail personnalisé avec le lien du carnet (et les accès nominatifs si sélectionnés)</p>
+        </div>
+      </div>
+      <button type="button" onclick="closeSendClientEmailModal()" aria-label="Fermer la fenêtre" style="background:none; border:none; color:#e2e8f0; font-size:1.4rem; line-height:1; cursor:pointer; padding:4px;">&times;</button>
+    </div>
+
+    <div style="padding:18px 20px; overflow-y:auto; flex:1; background:#ffffff;">
+      <div class="form-group" style="margin-bottom:12px;">
+        <label for="email-traveler-select">Voyageur cible (optionnel) :</label>
+        <select id="email-traveler-select" class="form-control" onchange="applySelectedTravelerToEmailModal(false)"></select>
+        <div id="email-access-hint" style="font-size:0.75rem; margin-top:5px;"></div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group" style="margin-bottom:12px;">
+          <label for="email-to-input">Adresse e-mail du destinataire :</label>
+          <input type="email" id="email-to-input" class="form-control" placeholder="client@exemple.fr" autofocus>
+        </div>
+        <div class="form-group" style="margin-bottom:12px;">
+          <label for="email-client-name-input">Nom du client (pour la salutation) :</label>
+          <input type="text" id="email-client-name-input" class="form-control" placeholder="Ex: M. et Mme Dupont">
+        </div>
+      </div>
+
+      <div class="form-group" style="margin-bottom:12px;">
+        <label for="email-trip-link-input">Lien du carnet de voyage :</label>
+        <div style="display:flex; gap:8px;">
+          <input type="url" id="email-trip-link-input" class="form-control" style="font-family:monospace; font-size:0.78rem;">
+          <button type="button" onclick="regenerateClientEmailBody()" class="btn-secondary" style="white-space:nowrap; padding:6px 12px; font-size:0.76rem;" title="Mettre à jour le texte avec le destinataire et le lien saisis">
+            <i class="fa-solid fa-rotate"></i> Régénérer le texte
+          </button>
+        </div>
+      </div>
+
+      <div class="form-group" style="margin-bottom:12px;">
+        <label for="email-subject-input">Objet de l’e-mail :</label>
+        <input type="text" id="email-subject-input" class="form-control" style="font-weight:700;">
+      </div>
+
+      <div class="form-group" style="margin-bottom:8px;">
+        <label for="email-body-textarea">Contenu du message (modifiable avant envoi) :</label>
+        <textarea id="email-body-textarea" class="form-control" rows="11" style="font-size:0.84rem; line-height:1.48; resize:vertical;"></textarea>
+      </div>
+
+      <div id="send-email-feedback" style="font-size:0.8rem; font-weight:700; min-height:1.2em;"></div>
+    </div>
+
+    <div style="padding:14px 20px; background:#f8fafc; border-top:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+      <button type="button" onclick="closeSendClientEmailModal()" class="btn-secondary" style="font-size:0.8rem; padding:8px 14px;">
+        Fermer
+      </button>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" id="btn-copy-client-email" onclick="copyClientEmailToClipboard()" class="btn-secondary" style="font-size:0.8rem; padding:8px 14px; background:white;">
+          <i class="fa-solid fa-copy"></i> Copier l’e-mail
+        </button>
+        <button type="button" id="btn-download-client-eml" onclick="downloadClientEmailEml()" class="btn-secondary" style="font-size:0.8rem; padding:8px 14px; background:#eff6ff; color:#0369a1; border-color:#93c5fd; font-weight:700;">
+          <i class="fa-solid fa-envelope-open-text"></i> Brouillon Outlook (.eml)
+        </button>
+        <button type="button" id="btn-mailto-client-email" onclick="sendClientEmailViaMailto()" class="btn-save-main" style="font-size:0.82rem; padding:8px 16px; background:#0284c7;">
+          <i class="fa-solid fa-paper-plane"></i> Ouvrir dans ma messagerie
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- MODALE ENVOI GROUPÉ PERSONNALISÉ (MULTI-CLIENTS) -->
+  <dialog id="batch-send-email-modal" class="girardot-admin-dialog" closedby="any" aria-labelledby="batch-email-modal-title">
+    <div style="padding:16px 20px; background:linear-gradient(135deg, #144534 0%, #0d2c21 100%); color:white; display:flex; justify-content:space-between; align-items:center; gap:12px;">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <i class="fa-solid fa-envelopes-bulk" style="color:#e5b869; font-size:1.2rem;" aria-hidden="true"></i>
+        <div>
+          <h1 id="batch-email-modal-title" style="margin:0; font-size:1.05rem; font-weight:800; color:white;">Envoi groupé personnalisé</h1>
+          <p id="batch-email-subtitle" style="margin:2px 0 0; font-size:0.74rem; color:#cbd5e1;">Brouillons nominatifs individuels (lien, identifiant et mot de passe de chaque client)</p>
+        </div>
+      </div>
+      <button type="button" onclick="closeBatchSendEmailModal()" aria-label="Fermer la fenêtre" style="background:none; border:none; color:#e2e8f0; font-size:1.4rem; line-height:1; cursor:pointer; padding:4px;">&times;</button>
+    </div>
+
+    <div style="padding:18px 20px; overflow-y:auto; flex:1; background:#ffffff;">
+      <!-- Alertes pré-envoi (e-mail manquant / MDP manquant) -->
+      <div id="batch-email-alerts" style="display:none; margin-bottom:14px; background:#fffbeb; border:1px solid #fcd34d; border-radius:12px; padding:12px 14px; font-size:0.8rem; color:#92400e;"></div>
+
+      <div class="form-group" style="margin-bottom:12px;">
+        <label for="batch-email-trip-link-input">Lien du carnet de voyage inclus dans les messages :</label>
+        <input type="url" id="batch-email-trip-link-input" class="form-control" oninput="renderBatchSendEmailModalContent()" style="font-family:monospace; font-size:0.78rem;">
+      </div>
+
+      <!-- Récapitulatif des clients sélectionnés -->
+      <div style="margin-bottom:14px;">
+        <div style="font-size:0.8rem; font-weight:800; color:#1e293b; margin-bottom:6px;">
+          <i class="fa-solid fa-users-viewfinder" style="color:#0284c7;"></i> Clients sélectionnés :
+        </div>
+        <div id="batch-email-recipients-list" style="max-height:190px; overflow-y:auto; border:1px solid #e2e8f0; border-radius:10px; background:#f8fafc;"></div>
+      </div>
+
+      <!-- Les 3 modes d'envoi -->
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px; margin-bottom:14px;">
+        <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:12px; padding:12px; display:flex; flex-direction:column; justify-content:space-between; gap:8px;">
+          <div>
+            <div style="font-weight:800; font-size:0.84rem; color:#1e40af;"><i class="fa-solid fa-file-zipper"></i> 1. Archive .zip de brouillons (.eml)</div>
+            <div style="font-size:0.74rem; color:#334155; margin-top:3px;">1 fichier Outlook personnalisé par client, prêt à ouvrir et envoyer sans saisie.</div>
+          </div>
+          <button type="button" id="btn-batch-download-zip" onclick="downloadBatchEmlZip()" class="btn-save-main" style="width:100%; font-size:0.8rem; padding:8px 12px; background:#0284c7;">
+            <i class="fa-solid fa-download"></i> Télécharger le .zip (.eml)
+          </button>
+        </div>
+
+        <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:12px; padding:12px; display:flex; flex-direction:column; justify-content:space-between; gap:8px;">
+          <div>
+            <div style="font-weight:800; font-size:0.84rem; color:#166534;"><i class="fa-solid fa-file-csv"></i> 2. Export CSV Publipostage</div>
+            <div style="font-size:0.74rem; color:#334155; margin-top:3px;">Tableur filtré uniquement sur la sélection (Word / Brevo / Outlook).</div>
+          </div>
+          <button type="button" id="btn-batch-export-csv" onclick="exportSelectedMailMergeCsv()" class="btn-secondary" style="width:100%; font-size:0.8rem; padding:8px 12px; background:white; color:#15803d; border-color:#86efac; font-weight:800;">
+            <i class="fa-solid fa-file-export"></i> Exporter CSV sélection
+          </button>
+        </div>
+      </div>
+
+      <!-- Option 3 : Assistant pas-à-pas messagerie -->
+      <div id="batch-step-panel" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:12px 14px;"></div>
+
+      <div id="batch-email-feedback" style="font-size:0.8rem; font-weight:700; min-height:1.2em; margin-top:10px;"></div>
+    </div>
+
+    <div style="padding:14px 20px; background:#f8fafc; border-top:1px solid #e2e8f0; display:flex; justify-content:flex-end; align-items:center;">
+      <button type="button" onclick="closeBatchSendEmailModal()" class="btn-secondary" style="font-size:0.82rem; padding:8px 16px;">
+        Fermer
+      </button>
+    </div>
+  </dialog>
+
+  <!-- MODALE ENRICHISSEMENT FICHE HÔTEL (PDF / WORD / TEXTE + IA GEMINI) -->
+  <dialog id="hotel-enrich-modal" class="girardot-admin-dialog" closedby="any" aria-labelledby="hotel-enrich-modal-title">
+    <div style="padding:16px 20px; background:linear-gradient(135deg, #312e81 0%, #1e1b4b 100%); color:white; display:flex; justify-content:space-between; align-items:center; gap:12px;">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <i class="fa-solid fa-wand-magic-sparkles" style="color:#fde047; font-size:1.2rem;" aria-hidden="true"></i>
+        <div>
+          <h1 id="hotel-enrich-modal-title" style="margin:0; font-size:1.05rem; font-weight:800; color:white;">Enrichir une fiche Hôtel (PDF / Word / IA)</h1>
+          <p style="margin:2px 0 0; font-size:0.74rem; color:#c7d2fe;">Classe automatiquement les rubriques fournisseur dans les 6 cadres Hôtel de séjour (hors tarifs B2B)</p>
+        </div>
+      </div>
+      <button type="button" onclick="closeHotelEnrichModal()" aria-label="Fermer la fenêtre" style="background:none; border:none; color:#e2e8f0; font-size:1.4rem; line-height:1; cursor:pointer; padding:4px;">&times;</button>
+    </div>
+
+    <div style="padding:18px 20px; overflow-y:auto; flex:1; background:#ffffff;">
+      <div class="form-group" style="margin-bottom:12px;">
+        <label for="hotel-enrich-target-select">Hôtel cible dans le carnet :</label>
+        <select id="hotel-enrich-target-select" class="form-control"></select>
+      </div>
+
+      <div style="background:#f8fafc; border:1px dashed #cbd5e1; border-radius:12px; padding:12px 14px; margin-bottom:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <span style="font-size:0.82rem; font-weight:700; color:#334155;">
+            <i class="fa-solid fa-file-arrow-up" style="color:#4f46e5; margin-right:6px;"></i> Document fournisseur (.pdf, .docx, .txt, .html) :
+          </span>
+          <button type="button" onclick="document.getElementById('hotel-enrich-file-input').click()" class="btn-secondary" style="font-size:0.78rem; padding:6px 12px; background:white; font-weight:700;">
+            <i class="fa-solid fa-folder-open"></i> Choisir un fichier
+          </button>
+          <input type="file" id="hotel-enrich-file-input" accept=".pdf,.docx,.txt,.html,.htm" style="display:none;" onchange="handleHotelEnrichFileUpload(event)">
+        </div>
+        <div id="hotel-enrich-file-status" style="font-size:0.75rem; font-weight:700; margin-top:6px;"></div>
+      </div>
+
+      <div class="form-group" style="margin-bottom:12px;">
+        <label for="hotel-enrich-raw-text">Ou collez directement le texte du descriptif hôtel / fournisseur :</label>
+        <textarea id="hotel-enrich-raw-text" class="form-control" rows="6" placeholder="Collez ici la fiche FRAM, Framissima, Marmara, TUI ou du réceptif (LOGEMENT, EQUIPEMENTS, ANIMATION, ACTIVITES ENFANTS, SPORTS ET LOISIRS, RESTAURATION, BON A SAVOIR...)" autofocus style="font-size:0.82rem; line-height:1.45; resize:vertical;"></textarea>
+      </div>
+
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+        <button type="button" id="btn-hotel-enrich-ai" onclick="runHotelEnrichAnalysis(true)" class="btn-save-main" style="background:#4f46e5; font-size:0.82rem; padding:8px 16px;">
+          <i class="fa-solid fa-wand-magic-sparkles"></i> Remplir les cadres avec l'IA Gemini
+        </button>
+        <button type="button" id="btn-hotel-enrich-local" onclick="runHotelEnrichAnalysis(false)" class="btn-secondary" style="font-size:0.82rem; padding:8px 14px; background:#eff6ff; color:#0369a1; border-color:#93c5fd; font-weight:700;">
+          <i class="fa-solid fa-bolt"></i> Remplissage rapide (sans IA)
+        </button>
+        <span style="font-size:0.72rem; color:#64748b; margin-left:auto;">
+          <i class="fa-solid fa-shield-halved" style="color:#059669;"></i> Les tarifs nets, devis et commissions sont automatiquement exclus.
+        </span>
+      </div>
+
+      <div id="hotel-enrich-feedback" style="font-size:0.8rem; font-weight:700; min-height:1.2em; margin-bottom:10px;"></div>
+
+      <div id="hotel-enrich-preview-box" style="display:none; background:#f0f9ff; border:1px solid #bae6fd; border-radius:12px; padding:14px;">
+        <div style="font-size:0.86rem; font-weight:800; color:#0369a1; margin-bottom:10px;">
+          <i class="fa-solid fa-list-check"></i> Prévisualisation des 6 cadres (modifiables avant application)
+        </div>
+        <div class="form-row">
+          <div class="form-group" style="margin-bottom:8px;">
+            <label for="he-name" style="font-size:0.76rem; color:#0369a1;">Nom de l'hôtel détecté :</label>
+            <input type="text" id="he-name" class="form-control" style="font-size:0.82rem;">
+          </div>
+          <div class="form-group" style="margin-bottom:8px;">
+            <label for="he-city" style="font-size:0.76rem; color:#0369a1;">Ville / Commune :</label>
+            <input type="text" id="he-city" class="form-control" style="font-size:0.82rem;">
+          </div>
+        </div>
+        <div class="form-group" style="margin-bottom:8px;">
+          <label for="he-intro" style="font-size:0.76rem; color:#0369a1;">Cadre &amp; Ambiance :</label>
+          <textarea id="he-intro" class="form-control" rows="2" style="font-size:0.8rem;"></textarea>
+        </div>
+        <div class="form-group" style="margin-bottom:8px;">
+          <label for="he-chambres" style="font-size:0.76rem; color:#0369a1;">Les Chambres :</label>
+          <textarea id="he-chambres" class="form-control" rows="2" style="font-size:0.8rem;"></textarea>
+        </div>
+        <div class="form-group" style="margin-bottom:8px;">
+          <label for="he-restauration" style="font-size:0.76rem; color:#0369a1;">Restauration :</label>
+          <textarea id="he-restauration" class="form-control" rows="2" style="font-size:0.8rem;"></textarea>
+        </div>
+        <div class="form-group" style="margin-bottom:8px;">
+          <label for="he-formule" style="font-size:0.76rem; color:#0369a1;">Formule Repas / Tout Inclus :</label>
+          <textarea id="he-formule" class="form-control" rows="2" style="font-size:0.8rem;"></textarea>
+        </div>
+        <div class="form-group" style="margin-bottom:8px;">
+          <label for="he-services" style="font-size:0.76rem; color:#0369a1;">Services, Sports &amp; Loisirs (inclut Animation, Club/Activités Enfants) :</label>
+          <textarea id="he-services" class="form-control" rows="3" style="font-size:0.8rem;"></textarea>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label for="he-disposition" style="font-size:0.76rem; color:#0369a1;">À votre disposition (inclut Équipements &amp; Bon à savoir) :</label>
+          <textarea id="he-disposition" class="form-control" rows="3" style="font-size:0.8rem;"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div style="padding:14px 20px; background:#f8fafc; border-top:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+      <button type="button" onclick="closeHotelEnrichModal()" class="btn-secondary" style="font-size:0.8rem; padding:8px 14px;">
+        Fermer
+      </button>
+      <button type="button" id="btn-apply-hotel-enrich" onclick="applyHotelEnrichResult()" class="btn-save-main" style="display:none; background:#059669; font-size:0.85rem; padding:8px 18px;">
+        <i class="fa-solid fa-check"></i> Appliquer à la fiche hôtel
+      </button>
+    </div>
+  </dialog>
 
 </body>
 </html>

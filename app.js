@@ -1,5 +1,9 @@
+function isStandaloneArchiveMode() {
+  return Boolean(typeof window !== 'undefined' && window.__GIRARDOT_STANDALONE_SNAPSHOT__);
+}
+
 // Service Worker Registration for Offline Mode
-if ('serviceWorker' in navigator) {
+if ('serviceWorker' in navigator && !isStandaloneArchiveMode()) {
   const hadController = !!navigator.serviceWorker.controller;
   let swRefreshing = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -211,11 +215,50 @@ function getClientAvailableTrips() {
   return Array.from(map.values());
 }
 
-// Load data: from URL parameter (?trip= ou ?id=), or localStorage, or default
-function loadTripData() {
+// Helper de cloisonnement strict par utilisateur + voyage (rétrocompatible mode invité)
+function getClientScopedKey(baseName, tripId) {
+  const cleanTrip = tripId || (currentTrip ? currentTrip.id : 'default') || 'default';
+  if (window.GirardotAuth && typeof window.GirardotAuth.getScopedStorageKey === 'function') {
+    return window.GirardotAuth.getScopedStorageKey(baseName, cleanTrip);
+  }
+  return `girardot_${baseName}_${cleanTrip}`;
+}
+
+async function persistTripToLocalCaches(tripObj) {
+  if (!tripObj || !tripObj.id) return;
+  const key = `girardot_trip_data_${tripObj.id}`;
+  if (window.GirardotStorage) {
+    try { await window.GirardotStorage.set(key, tripObj); } catch (e) {}
+  } else {
+    try { localStorage.setItem(key, JSON.stringify(tripObj)); } catch (e) {}
+  }
+  try { localStorage.setItem('girardot_active_trip_id', tripObj.id); } catch (e) {}
+}
+
+async function readTripFromLocalCaches(candidateId) {
+  if (!candidateId) return null;
+  const key = `girardot_trip_data_${candidateId}`;
+  if (window.GirardotStorage) {
+    try {
+      const fromIdb = await window.GirardotStorage.get(key, null);
+      if (fromIdb && fromIdb.itinerary) return fromIdb;
+    } catch (e) {}
+  }
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.itinerary) return parsed;
+    }
+  } catch (e) {}
+  return null;
+}
+
+// Chargement asynchrone IndexedDB-First (dépasse le plafond des 5 Mo en multi-voyages)
+async function loadTripDataAsync(explicitTripId = null) {
   const urlParams = new URLSearchParams(window.location.search);
-  const tripParam = urlParams.get('trip');
-  const idParam = urlParams.get('id');
+  const tripParam = explicitTripId ? null : urlParams.get('trip');
+  const idParam = explicitTripId || urlParams.get('id');
 
   // 1. Paramètre Base64 complet dans l'URL (?trip=<base64>)
   if (tripParam && tripParam.length > 50) {
@@ -223,61 +266,53 @@ function loadTripData() {
       const decoded = JSON.parse(decodeURIComponent(escape(atob(tripParam))));
       currentTrip = decoded;
       normalizeTripTransitMaps();
-      if (decoded && decoded.id) {
-        localStorage.setItem(`girardot_trip_data_${decoded.id}`, JSON.stringify(decoded));
-        localStorage.setItem('girardot_active_trip_id', decoded.id);
-      }
+      await persistTripToLocalCaches(decoded);
       return;
     } catch (e) {
       console.warn('Impossible de charger le voyage Base64 depuis l URL, tentative en tant qu\'ID ou alias:', e);
     }
   }
 
-  // 2. Paramètre ID ou Alias dans l'URL (?id=reves-orient ou ?trip=reves-orient ou ?trip=croisiere)
+  // 2. Paramètre ID ou Alias (?id=... ou explicitTripId)
   const candidateId = idParam || tripParam;
   if (candidateId) {
-    const stored = localStorage.getItem(`girardot_trip_data_${candidateId}`);
-    if (stored) {
-      try {
-        currentTrip = JSON.parse(stored);
-        normalizeTripTransitMaps();
-        return;
-      } catch (e) {}
-    }
-    // Vérifier si le voyage est présent dans les voyages préenregistrés du dossier voyages/
-    const foundPredefined = (window.AVAILABLE_TRIPS || []).find(t => 
-      t.id === candidateId || 
-      t.alias === candidateId || 
+    const foundPredefined = (window.AVAILABLE_TRIPS || []).find(t =>
+      t.id === candidateId ||
+      t.alias === candidateId ||
       (t.aliases && t.aliases.includes(candidateId)) ||
       (t.id && t.id.toLowerCase().includes(candidateId.toLowerCase()))
     );
+    const resolvedId = (foundPredefined && foundPredefined.id) ? foundPredefined.id : candidateId;
+    const cached = await readTripFromLocalCaches(resolvedId) || (resolvedId !== candidateId ? await readTripFromLocalCaches(candidateId) : null);
+    if (cached) {
+      currentTrip = cached;
+      normalizeTripTransitMaps();
+      try { localStorage.setItem('girardot_active_trip_id', currentTrip.id); } catch (e) {}
+      return;
+    }
+
     const targetFile = (foundPredefined && foundPredefined.file) ? foundPredefined.file : `voyages/${candidateId}.json`;
     try {
-      const xhr = new XMLHttpRequest();
-      xhr.open('GET', encodeURI(targetFile), false); // Synchrone pour initialisation immédiate
-      xhr.send(null);
-      if (xhr.status === 200 || xhr.status === 0) {
-        currentTrip = JSON.parse(xhr.responseText);
+      const res = await fetch(encodeURI(targetFile), { cache: 'no-cache' });
+      if (res && res.ok) {
+        currentTrip = await res.json();
         normalizeTripTransitMaps();
-        localStorage.setItem(`girardot_trip_data_${currentTrip.id}`, JSON.stringify(currentTrip));
-        localStorage.setItem('girardot_active_trip_id', currentTrip.id);
+        await persistTripToLocalCaches(currentTrip);
         return;
       }
     } catch (err) {
-      console.warn('Chargement synchrone du fichier voyage impossible, essai différé:', err);
+      console.warn('Chargement réseau du fichier voyage impossible:', err);
     }
   }
 
   // 3. Voyage actif mémorisé dans le navigateur
   const activeId = localStorage.getItem('girardot_active_trip_id');
   if (activeId) {
-    const storedTrip = localStorage.getItem(`girardot_trip_data_${activeId}`);
+    const storedTrip = await readTripFromLocalCaches(activeId);
     if (storedTrip) {
-      try {
-        currentTrip = JSON.parse(storedTrip);
-        normalizeTripTransitMaps();
-        return;
-      } catch (e) {}
+      currentTrip = storedTrip;
+      normalizeTripTransitMaps();
+      return;
     }
   }
 
@@ -328,11 +363,65 @@ function normalizeTripDocuments() {
 }
 
 
+function formatDayLabel(item, prefix = 'Jour') {
+  if (!item) return prefix;
+  const start = Number(item.day) || 1;
+  const end = Number(item.endDay) || 0;
+  if (end > start) {
+    if (prefix === 'J') return `J${start} à ${end}`;
+    return `${prefix} ${start} à ${end}`;
+  }
+  if (prefix === 'J') return `J${start}`;
+  return `${prefix} ${start}`;
+}
+
+function isDayInItemRange(dayNum, item) {
+  if (!item || dayNum === undefined || dayNum === null || dayNum === '') return false;
+  const d = Number(dayNum);
+  if (isNaN(d)) return String(dayNum) === String(item.day);
+  const start = Number(item.day) || 0;
+  const end = (item.endDay && Number(item.endDay) > start) ? Number(item.endDay) : start;
+  return d >= start && d <= end;
+}
+
+function findItineraryIndexForDayNumber(dayNum, itinerary) {
+  if (!Array.isArray(itinerary)) return -1;
+  return itinerary.findIndex(item => isDayInItemRange(dayNum, item));
+}
+
+function getTripTotalDaysCount(itinerary) {
+  if (!Array.isArray(itinerary) || itinerary.length === 0) return 0;
+  const maxDay = itinerary.reduce((max, item) => {
+    const s = Number(item.day) || 0;
+    const e = Number(item.endDay) || 0;
+    return Math.max(max, s, e);
+  }, 0);
+  return Math.max(maxDay, itinerary.length);
+}
+
 function normalizeTripItinerary() {
   if (!currentTrip || !Array.isArray(currentTrip.itinerary)) return;
   currentTrip.itinerary.forEach((item, idx) => {
+    if (typeof item.day === 'string') {
+      const rangeMatch = item.day.match(/(\d+)\s*(?:à|au|[-–—])\s*(\d+)/i);
+      if (rangeMatch) {
+        item.day = parseInt(rangeMatch[1], 10);
+        item.endDay = parseInt(rangeMatch[2], 10);
+      } else {
+        const parsed = parseInt(item.day, 10);
+        if (!isNaN(parsed)) item.day = parsed;
+      }
+    }
     if (!item.day && item.dayNumber) item.day = item.dayNumber;
     if (!item.day) item.day = idx + 1;
+    if (item.endDay !== undefined && item.endDay !== null) {
+      const parsedEnd = parseInt(item.endDay, 10);
+      if (!isNaN(parsedEnd) && parsedEnd > Number(item.day)) {
+        item.endDay = parsedEnd;
+      } else {
+        delete item.endDay;
+      }
+    }
     if (!item.dayNumber) item.dayNumber = item.day;
     if (!item.dateStr && item.date) item.dateStr = item.date;
     if (!item.timeline && Array.isArray(item.steps)) {
@@ -386,49 +475,229 @@ function renderClientTripSelector() {
 }
 
 function onClientTripSwitch(tripId) {
-  // Sauvegarder comme voyage actif
-  localStorage.setItem('girardot_active_trip_id', tripId);
-  sessionStorage.removeItem('girardot_selected_day');
-
-  // Si présent en local
-  const localData = localStorage.getItem(`girardot_trip_data_${tripId}`);
-  if (localData) {
-    currentTrip = JSON.parse(localData);
-    refreshAppAfterTripChange();
-    return;
-  }
-
-  // Si présent dans les voyages prédéfinis (Italie, San Francisco, Chicago, Mexique...)
-  const predefinedTrip = (window.AVAILABLE_TRIPS || []).find(t => t.id === tripId || t.alias === tripId || (t.aliases && t.aliases.includes(tripId)));
-  if (predefinedTrip && predefinedTrip.file) {
-    fetch(encodeURI(predefinedTrip.file))
-      .then(res => res.json())
-      .then(data => {
-        currentTrip = data;
-        localStorage.setItem(`girardot_trip_data_${currentTrip.id}`, JSON.stringify(currentTrip));
-        refreshAppAfterTripChange();
-      })
-      .catch(() => {
-        window.location.href = `index.html?id=${tripId}`;
-      });
-    return;
-  }
-
-  // Si c'est l'Afrique du Sud
-  if (tripId === 'afrique-du-sud-2026') {
-    currentTrip = window.defaultTravelData;
-    refreshAppAfterTripChange();
-    return;
-  }
-
-  window.location.href = `index.html?id=${tripId}`;
+  selectClientTripFromPortal(tripId);
 }
+
+function escapeClientHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function adjustHexColor(hex, delta) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(String(hex || ''))) return hex;
+  const num = parseInt(hex.slice(1), 16);
+  const clamp = (v) => Math.max(0, Math.min(255, v));
+  const r = clamp((num >> 16) + delta);
+  const g = clamp(((num >> 8) & 0xff) + delta);
+  const b = clamp((num & 0xff) + delta);
+  return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+
+function normalizeTravelerOption(opt) {
+  if (!opt) return null;
+  if (typeof opt === 'string') {
+    const clean = opt.trim();
+    return clean ? { title: clean, day: null, time: '', details: '' } : null;
+  }
+  if (typeof opt === 'object' && opt.title) {
+    const dayNum = opt.day !== undefined && opt.day !== null && opt.day !== '' ? Number(opt.day) : null;
+    return {
+      title: String(opt.title).trim(),
+      day: (dayNum && !isNaN(dayNum)) ? dayNum : null,
+      time: opt.time ? String(opt.time).trim() : '',
+      details: opt.details ? String(opt.details).trim() : ''
+    };
+  }
+  return null;
+}
+
+function applyTripBranding() {
+  const rootStyle = document.documentElement ? document.documentElement.style : null;
+  if (rootStyle) {
+    ['--primary-color', '--primary-dark', '--primary-light', '--accent-gold', '--next-banner-start', '--next-banner-end'].forEach(v => {
+      rootStyle.removeProperty(v);
+    });
+  }
+
+  const b = (currentTrip && currentTrip.branding) ? currentTrip.branding : null;
+  const girardotLogoImg = document.getElementById('brand-girardot-logo');
+  const logoImg = document.getElementById('brand-partner-logo');
+  const logoText = document.getElementById('brand-logo-text');
+  const logoSub = document.getElementById('brand-logo-sub');
+  const hasPartnerLogo = Boolean(b && b.partnerLogoUrl && b.partnerLogoUrl.trim());
+  const hideGirardot = Boolean(b && b.hideGirardotBrand);
+
+  if (b && rootStyle) {
+    if (/^#[0-9a-fA-F]{6}$/.test(b.primaryColor || '') && b.primaryColor.toLowerCase() !== '#144534') {
+      rootStyle.setProperty('--primary-color', b.primaryColor);
+      rootStyle.setProperty('--primary-dark', adjustHexColor(b.primaryColor, -28));
+      rootStyle.setProperty('--primary-light', adjustHexColor(b.primaryColor, 24));
+      rootStyle.setProperty('--next-banner-start', b.primaryColor);
+      rootStyle.setProperty('--next-banner-end', adjustHexColor(b.primaryColor, -22));
+    }
+    if (/^#[0-9a-fA-F]{6}$/.test(b.accentColor || '') && b.accentColor.toLowerCase() !== '#c29958') {
+      rootStyle.setProperty('--accent-gold', b.accentColor);
+    }
+  }
+
+  if (girardotLogoImg) {
+    girardotLogoImg.style.display = (hideGirardot || hasPartnerLogo) ? 'none' : 'block';
+  }
+
+  if (logoImg) {
+    if (hasPartnerLogo) {
+      logoImg.src = b.partnerLogoUrl.trim();
+      logoImg.style.display = 'block';
+    } else {
+      logoImg.src = '';
+      logoImg.style.display = 'none';
+    }
+  }
+
+  if (logoText && logoSub) {
+    if (b && b.partnerName && b.partnerName.trim()) {
+      logoText.innerText = b.partnerName.trim();
+      logoSub.innerText = b.hideGirardotBrand ? 'CARNET DE VOYAGE' : 'AVEC VOYAGES GIRARDOT';
+    } else {
+      logoText.innerText = 'Voyages Girardot';
+      logoSub.innerText = 'DEPUIS 1920';
+    }
+  }
+}
+
+function renderTravelerPersonalBanner() {
+  const box = document.getElementById('traveler-personal-banner');
+  if (!box) return;
+
+  const session = (window.GirardotAuth && typeof window.GirardotAuth.getSession === 'function')
+    ? window.GirardotAuth.getSession()
+    : null;
+  const tripId = currentTrip ? currentTrip.id : null;
+  const pers = (window.GirardotAuth && tripId)
+    ? window.GirardotAuth.getSessionTripPersonalization(tripId)
+    : null;
+  const welcomeMsg = (currentTrip && currentTrip.branding && currentTrip.branding.welcomeMessage)
+    ? currentTrip.branding.welcomeMessage.trim()
+    : '';
+
+  const isTraveler = !!(session && session.role === 'traveler');
+  if (!isTraveler && !welcomeMsg) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+
+  const pills = [];
+  if (pers && pers.pickupPoint) {
+    const timeStr = pers.pickupTime ? ` • ${pers.pickupTime}` : '';
+    pills.push(`
+      <div class="personal-info-pill">
+        <div class="personal-info-label"><i class="fa-solid fa-location-dot"></i> Prise en charge</div>
+        <div class="personal-info-val">${escapeClientHtml(pers.pickupPoint + timeStr)}</div>
+      </div>
+    `);
+  }
+  if (pers && pers.seatNumber) {
+    pills.push(`
+      <div class="personal-info-pill">
+        <div class="personal-info-label"><i class="fa-solid fa-chair"></i> Place autocar</div>
+        <div class="personal-info-val">${escapeClientHtml(pers.seatNumber)}</div>
+      </div>
+    `);
+  }
+  if (pers && (pers.cabinNumber || pers.roomNumber)) {
+    const isCabin = !!pers.cabinNumber;
+    const val = pers.cabinNumber || pers.roomNumber;
+    pills.push(`
+      <div class="personal-info-pill">
+        <div class="personal-info-label"><i class="fa-solid ${isCabin ? 'fa-ship' : 'fa-bed'}"></i> ${isCabin ? 'Ma Cabine' : 'Ma Chambre'}</div>
+        <div class="personal-info-val">${escapeClientHtml(val)}</div>
+      </div>
+    `);
+  }
+
+  const rawOpts = (pers && Array.isArray(pers.options)) ? pers.options : [];
+  const normOpts = rawOpts.map(normalizeTravelerOption).filter(Boolean);
+  const optionsHtml = normOpts.length > 0 ? `
+    <div class="personal-options-row">
+      <span style="font-size:0.7rem; font-weight:800; color:#92400e; text-transform:uppercase; margin-right:2px;">
+        <i class="fa-solid fa-star"></i> Mes options :
+      </span>
+      ${normOpts.map(o => {
+        const dayPrefix = o.day ? `J${o.day} • ` : '';
+        const matchedTabIdx = (o.day && currentTrip && Array.isArray(currentTrip.itinerary))
+          ? findItineraryIndexForDayNumber(o.day, currentTrip.itinerary)
+          : -1;
+        const clickAttr = (matchedTabIdx >= 0)
+          ? `onclick="selectDay(${matchedTabIdx})"`
+          : '';
+        return `<button type="button" class="personal-option-chip" ${clickAttr} title="${escapeClientHtml(o.details || o.title)}"><i class="fa-solid fa-check-circle"></i> ${escapeClientHtml(dayPrefix + o.title)}</button>`;
+      }).join('')}
+    </div>
+  ` : '';
+
+  const dossierBadge = (pers && pers.dossierRef)
+    ? `<span class="personal-dossier-badge">Dossier ${escapeClientHtml(pers.dossierRef)}</span>`
+    : (session && session.dossierRef ? `<span class="personal-dossier-badge">Dossier ${escapeClientHtml(session.dossierRef)}</span>` : '');
+
+  const multiSwitchBtn = (isTraveler && Array.isArray(session.assignedTripIds) && session.assignedTripIds.length > 1)
+    ? `<button type="button" onclick="openClientAuthPortal({mode:'portal'})" style="background:#eef7f2; color:#144534; border:1px solid #bbf7d0; border-radius:999px; padding:3px 9px; font-size:0.7rem; font-weight:800; cursor:pointer;"><i class="fa-solid fa-repeat"></i> Mes Voyages</button>`
+    : '';
+
+  box.innerHTML = `
+    <div class="personal-banner-card">
+      ${isTraveler ? `
+        <div class="personal-banner-top">
+          <div class="personal-greeting">
+            <i class="fa-solid fa-hand-sparkles" style="color:var(--accent-gold);"></i>
+            Bonjour ${escapeClientHtml(session.displayName)}
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            ${dossierBadge}
+            ${multiSwitchBtn}
+          </div>
+        </div>
+      ` : ''}
+      ${welcomeMsg ? `<div class="personal-welcome-msg"><i class="fa-solid fa-quote-left" style="color:var(--accent-gold); margin-right:6px;"></i>${escapeClientHtml(welcomeMsg)}</div>` : ''}
+      ${pills.length > 0 ? `<div class="personal-info-grid">${pills.join('')}</div>` : ''}
+      ${optionsHtml}
+    </div>
+  `;
+  box.style.display = 'block';
+}
+
+function getNominativeTravelerDocs() {
+  if (!window.GirardotAuth || !currentTrip) return [];
+  const pers = window.GirardotAuth.getSessionTripPersonalization(currentTrip.id);
+  if (!pers || !Array.isArray(pers.personalDocs)) return [];
+  const session = window.GirardotAuth.getSession();
+  return pers.personalDocs.map((d, idx) => Object.assign({
+    id: d.id || `nom_doc_${idx}`,
+    beneficiary: d.beneficiary || (session ? session.displayName : ''),
+    type: d.type || 'other'
+  }, d, { source: 'nominative' }));
+}
+
+window.GirardotPersonalizationHelpers = {
+  adjustHexColor,
+  normalizeTravelerOption,
+  getNominativeTravelerDocs
+};
 
 function refreshAppAfterTripChange() {
   try { updateDynamicPwaManifest(); } catch(e) {}
+  inMemorySouvenirs = null;
+  inMemoryPersonalDocs = null;
   normalizeTripTransitMaps();
+  applyTripBranding();
+  updateNavigationForConciergeMode();
   activeDayIndex = determineInitialDayIndex();
   renderClientTripSelector();
+  renderTravelerPersonalBanner();
   renderDaySelectorPills();
   renderTodayFocus();
   renderFullCircuit();
@@ -436,7 +705,9 @@ function refreshAppAfterTripChange() {
   renderConciergerie();
   renderHotelsAndFlights();
   renderContactsAndAlert();
+  renderClientDocuments();
   updateMapFilterButtonsVisibility();
+  updateClientAuthHeaderButton();
   if (leafletMap) {
     renderMapMarkers('all');
   }
@@ -447,7 +718,8 @@ function determineInitialDayIndex() {
   if (!currentTrip || !currentTrip.itinerary || !currentTrip.itinerary.length) return 0;
   
   // If the user previously selected a day in this session, keep it
-  const savedDay = sessionStorage.getItem('girardot_selected_day');
+  let savedDay = null;
+  try { savedDay = sessionStorage.getItem('girardot_selected_day'); } catch (_) {}
   if (savedDay !== null) {
     const idx = parseInt(savedDay);
     if (idx >= 0 && idx < currentTrip.itinerary.length) return idx;
@@ -459,6 +731,11 @@ function determineInitialDayIndex() {
     const start = new Date(currentTrip.startDate);
     const diffTime = today - start;
     const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+    const currentDayNumber = diffDays + 1;
+    const matchedIdx = findItineraryIndexForDayNumber(currentDayNumber, currentTrip.itinerary);
+    if (matchedIdx >= 0) {
+      return matchedIdx;
+    }
     if (diffDays >= 0 && diffDays < currentTrip.itinerary.length) {
       return diffDays;
     }
@@ -467,8 +744,6 @@ function determineInitialDayIndex() {
   // Default to day 1 (or day 0 in index)
   return 0;
 }
-
-// Initialize Application
 
 // Synchronisation dynamique du Manifest PWA et des métas mobiles selon le voyage actif
 function updateDynamicPwaManifest() {
@@ -552,19 +827,32 @@ function updateDynamicPwaManifest() {
   }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-  // 1. Initialiser la navigation par onglets EN PREMIER pour garantir l'interactivité quoi qu'il arrive
-  initNavigation();
+function updateClientAuthHeaderButton() {
+  const btn = document.getElementById('client-auth-btn');
+  if (!btn || !window.GirardotAuth) return;
+  const session = window.GirardotAuth.getSession();
+  if (session) {
+    const shortName = (session.firstName || session.displayName || 'Mon espace').split(' ')[0];
+    btn.style.background = '#144534';
+    btn.style.color = '#ffffff';
+    btn.style.borderColor = '#144534';
+    btn.innerHTML = `<i class="fa-solid fa-suitcase-rolling"></i> <span>${shortName} • Voyages</span>`;
+  } else {
+    btn.style.background = '#eef7f2';
+    btn.style.color = '#144534';
+    btn.style.borderColor = '#bbf7d0';
+    btn.innerHTML = `<i class="fa-solid fa-user-lock"></i> <span>Connexion</span>`;
+  }
+}
 
-  // 2. Charger les données du voyage et normaliser
-  loadTripData();
+function renderAllClientComponents() {
   normalizeTripItinerary();
+  applyTripBranding();
   renderClientTripSelector();
   updateNavigationForConciergeMode();
   try { updateDynamicPwaManifest(); } catch(e) { console.error('Manifest error:', e); }
   activeDayIndex = determineInitialDayIndex();
-  
-  // 3. Rendu sécurisé de chaque sous-composant
+  try { renderTravelerPersonalBanner(); } catch(e) { console.error('PersonalBanner error:', e); }
   try { renderDaySelectorPills(); } catch(e) { console.error('Pills error:', e); }
   try { renderTodayFocus(); } catch(e) { console.error('TodayFocus error:', e); }
   try { renderFullCircuit(); } catch(e) { console.error('FullCircuit error:', e); }
@@ -574,8 +862,272 @@ document.addEventListener('DOMContentLoaded', () => {
   try { renderContactsAndAlert(); } catch(e) { console.error('Contacts error:', e); }
   try { renderClientDocuments(); } catch(e) { console.error('ClientDocs error:', e); }
   try { initCaptureFeature(); } catch(e) { console.error('Capture error:', e); }
+  updateClientAuthHeaderButton();
+}
 
-  // 4. Revalidation automatique en tâche de fond (Stale-While-Revalidate)
+async function selectClientTripFromPortal(tripId) {
+  if (!tripId) return;
+  sessionStorage.removeItem('girardot_selected_day');
+  await loadTripDataAsync(tripId);
+  if (window.GirardotAuth) window.GirardotAuth.closeAuthOverlay();
+  const mainEl = document.querySelector('.app-container main');
+  if (mainEl) mainEl.style.display = '';
+  refreshAppAfterTripChange();
+  try {
+    const newUrl = `index.html?id=${encodeURIComponent(currentTrip.id || tripId)}`;
+    window.history.replaceState({}, '', newUrl);
+  } catch (e) {}
+  setTimeout(() => {
+    try { revalidateTripDataFromServer(); } catch (e) {}
+  }, 400);
+}
+
+function openClientAuthPortal(options = {}) {
+  if (!window.GirardotAuth) return;
+  const session = window.GirardotAuth.getSession();
+  const mode = options.mode || (session ? 'portal' : 'login');
+
+  window.GirardotAuth.mountAuthPortal({
+    mode: mode,
+    theme: 'client',
+    blocking: options.blocking === true,
+    reasonText: options.reasonText || '',
+    tripObj: currentTrip,
+    activeTripId: currentTrip ? currentTrip.id : null,
+    onAuthenticated: async (newSession) => {
+      updateClientAuthHeaderButton();
+      const isPro = newSession.role === 'driver' || newSession.role === 'guide' || newSession.role === 'admin';
+      const urlId = new URLSearchParams(window.location.search).get('id');
+
+      if (isPro) {
+        if (urlId && window.GirardotAuth.canSessionAccessTrip(newSession, urlId, 'client')) {
+          await selectClientTripFromPortal(urlId);
+          return;
+        }
+        openClientAuthPortal({ mode: 'portal', blocking: options.blocking === true });
+        return;
+      }
+
+      const assigned = Array.isArray(newSession.assignedTripIds) ? newSession.assignedTripIds : [];
+      if (urlId && window.GirardotAuth.canSessionAccessTrip(newSession, urlId, 'client')) {
+        await selectClientTripFromPortal(urlId);
+      } else if (assigned.length === 1) {
+        await selectClientTripFromPortal(assigned[0]);
+      } else {
+        openClientAuthPortal({ mode: 'portal', blocking: false });
+      }
+    },
+    onSelectTrip: async (tripId, targetContext) => {
+      if (targetContext === 'driver') {
+        window.location.href = `conducteur.html?id=${encodeURIComponent(tripId)}`;
+      } else {
+        await selectClientTripFromPortal(tripId);
+      }
+    },
+    onLogout: () => {
+      updateClientAuthHeaderButton();
+      inMemorySouvenirs = null;
+      inMemoryPersonalDocs = null;
+      if (currentTrip && currentTrip.accessControl && currentTrip.accessControl.requireAuth) {
+        const mainEl = document.querySelector('.app-container main');
+        if (mainEl) mainEl.style.display = 'none';
+        openClientAuthPortal({ mode: 'login', blocking: true });
+      } else {
+        renderAllClientComponents();
+        openClientAuthPortal({ mode: 'login', blocking: false });
+      }
+    }
+  });
+}
+
+function getDayCheckedItems(dayNum) {
+  if (!currentTrip) return [];
+  if (isStandaloneArchiveMode()) {
+    const snap = window.__GIRARDOT_STANDALONE_SNAPSHOT__;
+    const map = (snap && snap.timelineChecked && typeof snap.timelineChecked === 'object') ? snap.timelineChecked : {};
+    const list = map[`j${dayNum}`];
+    return Array.isArray(list) ? list.slice() : [];
+  }
+  const checkedKey = `${getClientScopedKey('timeline_checked', currentTrip.id)}_j${dayNum}`;
+  try {
+    return JSON.parse(localStorage.getItem(checkedKey) || '[]');
+  } catch (_) {
+    return [];
+  }
+}
+
+function setDayCheckedItems(dayNum, items) {
+  if (!currentTrip) return;
+  if (isStandaloneArchiveMode()) {
+    const snap = window.__GIRARDOT_STANDALONE_SNAPSHOT__;
+    if (!snap.timelineChecked || typeof snap.timelineChecked !== 'object') {
+      snap.timelineChecked = {};
+    }
+    snap.timelineChecked[`j${dayNum}`] = Array.isArray(items) ? items.slice() : [];
+    markStandaloneArchiveDirty();
+    return;
+  }
+  const checkedKey = `${getClientScopedKey('timeline_checked', currentTrip.id)}_j${dayNum}`;
+  try {
+    localStorage.setItem(checkedKey, JSON.stringify(items));
+  } catch (_) {}
+}
+
+function mountStandaloneArchiveBar() {
+  if (!isStandaloneArchiveMode()) return;
+  const header = document.querySelector('header.editorial-topbar');
+  if (!header || document.getElementById('standalone-archive-bar')) return;
+
+  const snap = window.__GIRARDOT_STANDALONE_SNAPSHOT__ || {};
+  const souvCount = Array.isArray(snap.souvenirs) ? snap.souvenirs.length : 0;
+  const bar = document.createElement('div');
+  bar.id = 'standalone-archive-bar';
+  bar.className = 'standalone-archive-bar';
+  bar.innerHTML = `
+    <div class="standalone-archive-status">
+      <i class="fa-solid fa-box-archive" style="color:var(--primary-color);"></i>
+      <span id="standalone-archive-label">Carnet numérique hors-ligne${snap.exportedAt ? ` • ${escapeClientHtml(snap.exportedAt)}` : ''}</span>
+    </div>
+    <div class="standalone-archive-actions">
+      <button type="button" class="standalone-bar-btn" onclick="switchMainTab('tab-souvenirs')">
+        <i class="fa-solid fa-images"></i> Souvenirs (<span id="standalone-souvenirs-count">${souvCount}</span>)
+      </button>
+      <button type="button" id="standalone-save-copy-btn" class="standalone-bar-btn standalone-bar-save" onclick="downloadClientCarnet()">
+        <i class="fa-solid fa-floppy-disk"></i> Enregistrer la copie
+      </button>
+    </div>
+  `;
+  header.insertAdjacentElement('afterend', bar);
+}
+
+function updateStandaloneArchiveCounter() {
+  const countEl = document.getElementById('standalone-souvenirs-count');
+  if (countEl && isStandaloneArchiveMode()) {
+    const snap = window.__GIRARDOT_STANDALONE_SNAPSHOT__ || {};
+    const list = Array.isArray(snap.souvenirs) ? snap.souvenirs : getSouvenirsList();
+    countEl.textContent = String(list.length);
+  }
+}
+
+function markStandaloneArchiveDirty() {
+  if (!isStandaloneArchiveMode()) return;
+  const bar = document.getElementById('standalone-archive-bar');
+  const label = document.getElementById('standalone-archive-label');
+  if (bar) bar.classList.add('is-dirty');
+  if (label) label.textContent = 'Modifications non enregistrées — cliquez sur Enregistrer la copie';
+}
+
+function clearStandaloneArchiveDirty() {
+  if (!isStandaloneArchiveMode()) return;
+  const snap = window.__GIRARDOT_STANDALONE_SNAPSHOT__ || {};
+  const bar = document.getElementById('standalone-archive-bar');
+  const label = document.getElementById('standalone-archive-label');
+  if (bar) bar.classList.remove('is-dirty');
+  if (label) label.textContent = `Copie mise à jour${snap.exportedAt ? ` • ${snap.exportedAt}` : ''}`;
+}
+
+function installStandaloneAuthShim(snap) {
+  const sess = (snap && snap.session) ? snap.session : null;
+  const pers = (snap && snap.personalization) ? snap.personalization : null;
+  const tripId = (snap && snap.trip && snap.trip.id) ? snap.trip.id : 'archive';
+  window.GirardotAuth = {
+    loadRegistry: async () => null,
+    getSession: () => sess,
+    getSessionTripPersonalization: (id) => (pers && (!id || id === tripId) ? pers : null),
+    isTripProtected: async () => false,
+    canSessionAccessTrip: () => true,
+    getScopedStorageKey: (base, id) => `girardot_${base}_${id || tripId}`,
+    closeAuthOverlay: () => {}
+  };
+}
+
+// Initialize Application
+document.addEventListener('DOMContentLoaded', async () => {
+  // 1. Initialiser la navigation par onglets EN PREMIER pour garantir l'interactivité quoi qu'il arrive
+  initNavigation();
+
+  // 1bis. Mode Carnet Numérique Autonome (fichier HTML téléchargé hors-cache)
+  if (isStandaloneArchiveMode()) {
+    const snap = window.__GIRARDOT_STANDALONE_SNAPSHOT__ || {};
+    currentTrip = snap.trip || null;
+    inMemorySouvenirs = Array.isArray(snap.souvenirs) ? snap.souvenirs.slice() : [];
+    inMemoryPersonalDocs = [];
+    installStandaloneAuthShim(snap);
+
+    const authBtn = document.getElementById('client-auth-btn');
+    if (authBtn) authBtn.style.display = 'none';
+    const docAddBtn = document.querySelector('#tab-documents button[onclick*="triggerClientDocScanner"]');
+    if (docAddBtn) docAddBtn.style.display = 'none';
+    const dlBtn = document.getElementById('btn-download-carnet');
+    if (dlBtn) {
+      dlBtn.title = 'Enregistrer une nouvelle copie mise à jour (.html)';
+      dlBtn.setAttribute('aria-label', 'Enregistrer une nouvelle copie mise à jour');
+    }
+
+    mountStandaloneArchiveBar();
+    renderAllClientComponents();
+    return;
+  }
+
+  // 2. Charger le registre d'accès et détecter le mode portail / session
+  if (window.GirardotAuth) {
+    await window.GirardotAuth.loadRegistry();
+  }
+  const urlParams = new URLSearchParams(window.location.search);
+  const urlId = urlParams.get('id');
+  const urlTrip = urlParams.get('trip');
+  const forceLogin = urlParams.get('login') === '1';
+  const forcePortal = urlParams.get('portal') === '1';
+  const session = window.GirardotAuth ? window.GirardotAuth.getSession() : null;
+
+  let initialExplicitId = null;
+  let showPortalAfterBoot = false;
+  if (!urlId && !urlTrip && session) {
+    if (session.role === 'traveler' && Array.isArray(session.assignedTripIds)) {
+      if (session.assignedTripIds.length === 1) {
+        initialExplicitId = session.assignedTripIds[0];
+      } else if (session.assignedTripIds.length > 1) {
+        initialExplicitId = session.assignedTripIds[0];
+        showPortalAfterBoot = true;
+      }
+    } else if (session.role === 'driver' || session.role === 'guide') {
+      showPortalAfterBoot = true;
+    }
+  }
+
+  // 3. Charger les données du voyage (IndexedDB-First)
+  await loadTripDataAsync(initialExplicitId);
+
+  // 4. Contrôle d'accès hybride : si le voyage exige une authentification
+  const isProtected = window.GirardotAuth
+    ? await window.GirardotAuth.isTripProtected(currentTrip ? currentTrip.id : null, currentTrip)
+    : false;
+  const hasAccess = (!isProtected) || (window.GirardotAuth && window.GirardotAuth.canSessionAccessTrip(session, currentTrip.id, 'client'));
+
+  if (!hasAccess) {
+    const mainEl = document.querySelector('.app-container main');
+    if (mainEl) mainEl.style.display = 'none';
+    updateClientAuthHeaderButton();
+    openClientAuthPortal({
+      mode: 'login',
+      blocking: true,
+      reasonText: session
+        ? `Le compte "${session.displayName}" n'est pas inscrit sur ce voyage. Connectez-vous avec les identifiants de ce dossier.`
+        : ''
+    });
+    return;
+  }
+
+  // 5. Rendu sécurisé de chaque sous-composant
+  renderAllClientComponents();
+
+  if (forceLogin) {
+    openClientAuthPortal({ mode: 'login', blocking: false });
+  } else if (forcePortal || showPortalAfterBoot) {
+    openClientAuthPortal({ mode: 'portal', blocking: false });
+  }
+
+  // 6. Revalidation automatique en tâche de fond (Stale-While-Revalidate)
   setTimeout(() => {
     try { revalidateTripDataFromServer(); } catch(e) { console.warn('Erreur revalidation:', e); }
   }, 600);
@@ -639,33 +1191,23 @@ function revalidateTripDataFromServer() {
     .then(freshData => {
       if (!freshData || !freshData.itinerary) return;
       
-      const currentHash = currentTrip ? JSON.stringify({
-        title: currentTrip.title,
-        itinerary: currentTrip.itinerary,
-        hotels: currentTrip.hotels,
-        flightsList: currentTrip.flightsList,
-        freeTimeSuggestions: currentTrip.freeTimeSuggestions,
-        practicalTipsList: currentTrip.practicalTipsList
-      }) : '';
-
-      const freshHash = JSON.stringify({
-        title: freshData.title,
-        itinerary: freshData.itinerary,
-        hotels: freshData.hotels,
-        flightsList: freshData.flightsList,
-        freeTimeSuggestions: freshData.freeTimeSuggestions,
-        practicalTipsList: freshData.practicalTipsList
+      const hashFields = (t) => JSON.stringify({
+        title: t.title,
+        itinerary: t.itinerary,
+        hotels: t.hotels,
+        flightsList: t.flightsList,
+        freeTimeSuggestions: t.freeTimeSuggestions,
+        practicalTipsList: t.practicalTipsList,
+        accessControl: t.accessControl || null,
+        branding: t.branding || null
       });
+      const currentHash = currentTrip ? hashFields(currentTrip) : '';
+      const freshHash = hashFields(freshData);
 
       if (currentHash !== freshHash) {
         console.log("Nouvelle version du voyage détectée sur le serveur, mise à jour transparente...");
         currentTrip = freshData;
-        if (window.GirardotStorage) {
-          window.GirardotStorage.set(`girardot_trip_data_${freshData.id}`, freshData);
-        }
-        try {
-          localStorage.setItem(`girardot_trip_data_${freshData.id}`, JSON.stringify(freshData));
-        } catch(e) {}
+        persistTripToLocalCaches(freshData);
         refreshAppAfterTripChange();
         showDiscreetSyncToast("Carnet actualisé avec les dernières informations de l'agence.");
       }
@@ -690,7 +1232,7 @@ function renderDaySelectorPills() {
   currentTrip.itinerary.forEach((item, idx) => {
     const btn = document.createElement('button');
     btn.className = `day-pill-btn ${idx === activeDayIndex ? 'active' : ''}`;
-    btn.innerText = `Jour ${item.day}`;
+    btn.innerText = formatDayLabel(item, 'Jour');
     btn.onclick = () => {
       selectDay(idx);
     };
@@ -710,6 +1252,9 @@ function selectDay(index) {
 function renderTodayFocus() {
   const currentDay = currentTrip.itinerary[activeDayIndex];
   if (!currentDay) return;
+  const dayLabel = formatDayLabel(currentDay, 'Jour');
+  const stepLabel = formatDayLabel(currentDay, 'Étape');
+  const isMultiDayTab = Boolean(currentDay.endDay && Number(currentDay.endDay) > Number(currentDay.day));
 
   // 1. Bannière générale de la destination (En haut du carnet)
   const heroBanner = document.getElementById('destination-hero-banner');
@@ -733,15 +1278,15 @@ function renderTodayFocus() {
 
   if (dayPhotoBox && currentDay.image) {
     dayPhotoImg.src = currentDay.image;
-    dayPhotoCaption.innerText = currentDay.highlight || currentDay.title || `Étape Jour ${currentDay.day}`;
+    dayPhotoCaption.innerText = currentDay.highlight || currentDay.title || `Étape ${dayLabel}`;
     dayPhotoBox.style.display = 'block';
   } else if (dayPhotoBox) {
     dayPhotoBox.style.display = 'none';
   }
 
   // Header Title & Weather
-  document.getElementById('day-headline').innerText = `Jour ${currentDay.day} • ${currentDay.city || ''}`;
-  document.getElementById('day-date-text').innerText = currentDay.dateStr || `Étape ${currentDay.day}`;
+  document.getElementById('day-headline').innerText = `${dayLabel}${currentDay.city ? ' • ' + currentDay.city : ''}`;
+  document.getElementById('day-date-text').innerText = currentDay.dateStr || stepLabel;
   
   const weatherPill = document.getElementById('day-weather-pill');
   if (currentDay.weather) {
@@ -752,13 +1297,13 @@ function renderTodayFocus() {
 
   // Next Event Card (Uniquement NEXT / ÉTAPE À VENIR et le titre de la journée)
   const nextEvent = currentDay.nextEvent || {
-    title: currentDay.title || currentDay.highlight || `Jour ${currentDay.day}`,
+    title: currentDay.title || currentDay.highlight || dayLabel,
     sub: "",
     qrCodeText: `GIRARDOT-JOUR-${currentDay.day}`
   };
 
   const nextTitleEl = document.getElementById('next-title');
-  if (nextTitleEl) nextTitleEl.innerText = currentDay.title || nextEvent.title || `Jour ${currentDay.day}`;
+  if (nextTitleEl) nextTitleEl.innerText = currentDay.title || nextEvent.title || dayLabel;
   const nextSubEl = document.getElementById('next-sub');
   if (nextSubEl) nextSubEl.style.display = 'none';
   
@@ -782,8 +1327,7 @@ function renderTodayFocus() {
   ];
 
   // Retrieve user checked timeline entries from storage
-  const checkedKey = `girardot_timeline_checked_${currentTrip.id}_j${currentDay.day}`;
-  let checkedItems = JSON.parse(localStorage.getItem(checkedKey) || '[]');
+  const checkedItems = getDayCheckedItems(currentDay.day);
 
   timelineItems.forEach((entry, idx) => {
     const isChecked = checkedItems.includes(idx);
@@ -844,16 +1388,37 @@ function renderTodayFocus() {
     timelineStream.appendChild(itemEl);
   });
 
-  // Notification temps libre ciblé pour la journée si présent
+  // Excursions & options facultatives réservées spécifiquement par ce voyageur pour ce jour (ou cette plage de jours)
+  if (window.GirardotAuth && currentTrip) {
+    const persDay = window.GirardotAuth.getSessionTripPersonalization(currentTrip.id);
+    const dayOpts = (persDay && Array.isArray(persDay.options))
+      ? persDay.options.map(normalizeTravelerOption).filter(o => o && isDayInItemRange(o.day, currentDay))
+      : [];
+    dayOpts.forEach(opt => {
+      const optEl = document.createElement('div');
+      optEl.className = 'timeline-option-card';
+      const optDaySuffix = (isMultiDayTab && opt.day) ? ` • Jour ${opt.day}` : '';
+      optEl.innerHTML = `
+        <div class="timeline-option-badge">
+          <i class="fa-solid fa-star"></i> Option réservée sur votre dossier${optDaySuffix}${opt.time ? ' • ' + escapeClientHtml(opt.time) : ''}
+        </div>
+        <div style="font-size:0.95rem; font-weight:800; color:var(--primary-dark);">${escapeClientHtml(opt.title)}</div>
+        ${opt.details ? `<div style="font-size:0.8rem; color:#78350f; margin-top:3px;">${escapeClientHtml(opt.details)}</div>` : ''}
+      `;
+      timelineStream.appendChild(optEl);
+    });
+  }
+
+  // Notification temps libre ciblé pour la journée (ou la plage de journées) si présent
   if (currentTrip.freeTimeSuggestions && currentTrip.freeTimeSuggestions.length > 0) {
-    const dayFreeTime = currentTrip.freeTimeSuggestions.filter(s => String(s.day) === String(currentDay.day));
+    const dayFreeTime = currentTrip.freeTimeSuggestions.filter(s => isDayInItemRange(s.day, currentDay));
     if (dayFreeTime.length > 0) {
       const bannerEl = document.createElement('div');
       bannerEl.style.cssText = "margin-top:20px; padding:16px; background:linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%); border:1px solid #86efac; border-radius:16px; display:flex; justify-content:space-between; align-items:center; gap:12px; box-shadow:0 4px 12px rgba(16,185,129,0.08); flex-wrap:wrap;";
       bannerEl.innerHTML = `
         <div style="flex:1; min-width:200px;">
           <div style="font-weight:800; color:#166534; font-size:0.95rem; display:flex; align-items:center; gap:8px;">
-            <i class="fa-solid fa-compass" style="color:#059669; font-size:1.1rem;"></i> Temps Libre Prévu Aujourd'hui
+            <i class="fa-solid fa-compass" style="color:#059669; font-size:1.1rem;"></i> Temps Libre Prévu (${dayLabel})
           </div>
           <div style="font-size:0.8rem; color:#15803d; margin-top:3px;">
             ${dayFreeTime.length} sélection(s) coup de cœur (restaurants & visites) pour votre moment libre.
@@ -870,15 +1435,14 @@ function renderTodayFocus() {
 
 function toggleTimelineCheck(dayIdx, entryIdx) {
   const currentDay = currentTrip.itinerary[dayIdx];
-  const checkedKey = `girardot_timeline_checked_${currentTrip.id}_j${currentDay.day}`;
-  let checkedItems = JSON.parse(localStorage.getItem(checkedKey) || '[]');
-  
+  let checkedItems = getDayCheckedItems(currentDay.day);
+
   if (checkedItems.includes(entryIdx)) {
     checkedItems = checkedItems.filter(i => i !== entryIdx);
   } else {
     checkedItems.push(entryIdx);
   }
-  localStorage.setItem(checkedKey, JSON.stringify(checkedItems));
+  setDayCheckedItems(currentDay.day, checkedItems);
   renderTodayFocus();
 }
 
@@ -1019,25 +1583,28 @@ function renderFullCircuit() {
   container.innerHTML = '';
   if (!currentTrip.itinerary) return;
 
-  badge.innerText = `${currentTrip.itinerary.length} jours au programme`;
+  const totalDaysCount = getTripTotalDaysCount(currentTrip.itinerary);
+  badge.innerText = `${totalDaysCount} jour${totalDaysCount > 1 ? 's' : ''} au programme`;
 
   currentTrip.itinerary.forEach((item, idx) => {
     const card = document.createElement('div');
     card.style = "background:white; border-radius:18px; padding:16px; margin-bottom:14px; border:1px solid var(--border-light); box-shadow:var(--shadow-subtle);";
     const gpsUrl = (item.lat && item.lng) ? getGpsUrl(item.lat, item.lng, item.title) : null;
+    const itemDayLabel = formatDayLabel(item, 'Jour');
+    const isMulti = Boolean(item.endDay && Number(item.endDay) > Number(item.day));
 
     card.innerHTML = `
       ${item.image ? `
         <div style="height:140px; margin:-16px -16px 12px -16px; border-radius:18px 18px 0 0; overflow:hidden; position:relative;">
           <img src="${item.image}" alt="${item.title}" loading="lazy" style="width:100%; height:100%; object-fit:cover;">
           <div style="position:absolute; bottom:8px; left:12px; background:rgba(0,0,0,0.6); color:white; font-size:0.75rem; font-weight:700; padding:2px 8px; border-radius:4px; backdrop-filter:blur(2px);">
-            <i class="fa-solid fa-camera"></i> ${item.city || `Jour ${item.day}`}
+            <i class="fa-solid fa-camera"></i> ${item.city || itemDayLabel}
           </div>
         </div>
       ` : ''}
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
         <span style="background:var(--primary-color); color:white; font-size:0.75rem; font-weight:800; padding:3px 10px; border-radius:20px;">
-          Jour ${item.day}
+          ${itemDayLabel}
         </span>
         <span style="font-size:0.8rem; color:var(--text-muted); font-weight:600;">${item.city || ''}</span>
       </div>
@@ -1045,7 +1612,7 @@ function renderFullCircuit() {
       <p style="font-size:0.84rem; color:#475569; line-height:1.45; margin-bottom:10px;">${item.description}</p>
       <div style="display:flex; gap:8px;">
         <button class="btn-entry-gps" style="background:#eef7f2; color:var(--primary-color);" onclick="switchMainTab('tab-today'); selectDay(${idx});">
-          <i class="fa-regular fa-calendar-check"></i> Voir la journée
+          <i class="fa-regular fa-calendar-check"></i> ${isMulti ? 'Voir ces journées' : 'Voir la journée'}
         </button>
         ${gpsUrl ? `
           <a href="${gpsUrl}" target="_blank" rel="noopener noreferrer" class="btn-entry-gps">
@@ -1097,9 +1664,12 @@ function initCaptureFeature() {
       if (file) {
         try {
           const compressedBase64 = await compressImageFile(file);
+          const activeDayObj = (currentTrip && Array.isArray(currentTrip.itinerary) && currentTrip.itinerary[activeDayIndex])
+            ? currentTrip.itinerary[activeDayIndex]
+            : { day: activeDayIndex + 1 };
           saveSouvenir({
             id: 'souv_' + Date.now(),
-            title: `Souvenir Jour ${activeDayIndex + 1}`,
+            title: `Souvenir ${formatDayLabel(activeDayObj, 'Jour')}`,
             date: new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
             image: compressedBase64
           });
@@ -1114,8 +1684,8 @@ function initCaptureFeature() {
     fileInput.click();
   };
 
-  quickCaptureBtn.addEventListener('click', triggerCamera);
-  addSouvenirBtn.addEventListener('click', triggerCamera);
+  if (quickCaptureBtn) quickCaptureBtn.addEventListener('click', triggerCamera);
+  if (addSouvenirBtn) addSouvenirBtn.addEventListener('click', triggerCamera);
 }
 
 function quickAddPhotoForEntry(entryTitle) {
@@ -1145,11 +1715,16 @@ function quickAddPhotoForEntry(entryTitle) {
 let inMemorySouvenirs = null;
 
 function getSouvenirsKey() {
-  return `girardot_souvenirs_${currentTrip ? currentTrip.id : 'default'}`;
+  return getClientScopedKey('souvenirs', currentTrip ? currentTrip.id : 'default');
 }
 
 function getSouvenirsList() {
   if (inMemorySouvenirs !== null) return inMemorySouvenirs;
+  if (isStandaloneArchiveMode()) {
+    const snap = window.__GIRARDOT_STANDALONE_SNAPSHOT__ || {};
+    inMemorySouvenirs = Array.isArray(snap.souvenirs) ? snap.souvenirs.slice() : [];
+    return inMemorySouvenirs;
+  }
   const key = getSouvenirsKey();
   try {
     const raw = localStorage.getItem(key);
@@ -1174,11 +1749,18 @@ function getSouvenirsList() {
 }
 
 function saveSouvenir(item) {
-  const key = getSouvenirsKey();
   const list = getSouvenirsList();
   list.unshift(item);
   inMemorySouvenirs = list;
 
+  if (isStandaloneArchiveMode()) {
+    window.__GIRARDOT_STANDALONE_SNAPSHOT__.souvenirs = list.slice();
+    markStandaloneArchiveDirty();
+    renderSouvenirs();
+    return;
+  }
+
+  const key = getSouvenirsKey();
   // 1. Sauvegarde IndexedDB sans limitation de taille de photos
   if (window.GirardotStorage) {
     window.GirardotStorage.set(key, list).catch(err => console.warn('Erreur sauvegarde IndexedDB souvenir:', err));
@@ -1198,10 +1780,17 @@ function saveSouvenir(item) {
 }
 
 function deleteSouvenir(souvId) {
-  const key = getSouvenirsKey();
   let list = getSouvenirsList().filter(s => s.id !== souvId);
   inMemorySouvenirs = list;
 
+  if (isStandaloneArchiveMode()) {
+    window.__GIRARDOT_STANDALONE_SNAPSHOT__.souvenirs = list.slice();
+    markStandaloneArchiveDirty();
+    renderSouvenirs();
+    return;
+  }
+
+  const key = getSouvenirsKey();
   if (window.GirardotStorage) {
     window.GirardotStorage.set(key, list);
   }
@@ -1212,13 +1801,45 @@ function deleteSouvenir(souvId) {
   renderSouvenirs();
 }
 
+function toggleSouvenirNoteComposer(forceOpen) {
+  const box = document.getElementById('souvenir-note-composer');
+  if (!box) return;
+  const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : (box.style.display === 'none' || !box.style.display);
+  box.style.display = shouldOpen ? 'block' : 'none';
+  if (shouldOpen) {
+    const titleEl = document.getElementById('souvenir-note-title');
+    if (titleEl) titleEl.focus();
+  }
+}
+
+function saveSouvenirNoteFromComposer() {
+  const titleEl = document.getElementById('souvenir-note-title');
+  const textEl = document.getElementById('souvenir-note-text');
+  const titleVal = titleEl ? titleEl.value.trim() : '';
+  const noteVal = textEl ? textEl.value.trim() : '';
+  if (!titleVal && !noteVal) {
+    showDiscreetSyncToast('Saisissez un titre ou une note souvenir.');
+    return;
+  }
+  saveSouvenir({
+    id: 'note_' + Date.now(),
+    title: titleVal || `Note Jour ${activeDayIndex + 1}`,
+    note: noteVal,
+    date: new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  });
+  if (titleEl) titleEl.value = '';
+  if (textEl) textEl.value = '';
+  toggleSouvenirNoteComposer(false);
+}
+
 function renderSouvenirs() {
   const grid = document.getElementById('souvenirs-list');
   if (!grid) return;
+  updateStandaloneArchiveCounter();
   let list = getSouvenirsList();
 
   // Uniquement pour l'Afrique du Sud si aucun souvenir n'a été pris
-  if (list.length === 0 && currentTrip.id === 'afrique-du-sud-2026') {
+  if (list.length === 0 && currentTrip.id === 'afrique-du-sud-2026' && !isStandaloneArchiveMode()) {
     list = [
       { id: 'def1', title: 'Safari Big Five • Kruger', date: 'Jour 5', image: 'Business Profile Girardot/resource_atKV0GRzzlHfARUCYbAOW1.png', isDemo: true },
       { id: 'def2', title: 'Colonie des manchots', date: 'Jour 10', image: 'Business Profile Girardot/resource_81SHDV3ufg44rvmTPYt_h0.png', isDemo: true }
@@ -1230,24 +1851,25 @@ function renderSouvenirs() {
     grid.innerHTML = `
       <div style="grid-column: 1 / -1; background:white; border:1px dashed #cbd5e1; border-radius:16px; padding:24px; text-align:center; color:#64748b; font-size:0.85rem;">
         <i class="fa-solid fa-camera-retro" style="font-size:1.6rem; color:var(--accent-gold); margin-bottom:8px; display:block;"></i>
-        Aucun souvenir enregistré pour le moment.<br>Appuyez sur <strong>« Ajouter une photo »</strong> ou sur le bouton <strong>CAPTURE</strong> pour immortaliser votre voyage !
+        Aucun souvenir enregistré pour le moment.<br>Ajoutez une <strong>photo</strong> ou une <strong>note</strong> pour immortaliser votre voyage !
       </div>
     `;
   } else {
     list.forEach(s => {
       const card = document.createElement('div');
-      card.className = 'souvenir-card';
+      card.className = s.image ? 'souvenir-card' : 'souvenir-card souvenir-note-card';
       card.style.position = 'relative';
       card.innerHTML = `
-        <img src="${s.image}" alt="${s.title}">
+        ${s.image ? `<img src="${s.image}" alt="${escapeClientHtml(s.title)}">` : ''}
         ${!s.isDemo ? `
-          <button onclick="deleteSouvenir('${s.id}')" title="Supprimer cette photo" style="position:absolute; top:8px; right:8px; background:rgba(15,23,42,0.65); color:white; border:none; width:26px; height:26px; border-radius:50%; cursor:pointer; font-size:0.75rem;">
+          <button type="button" onclick="deleteSouvenir('${escapeClientHtml(s.id)}')" title="Supprimer ce souvenir" style="position:absolute; top:8px; right:8px; background:rgba(15,23,42,0.65); color:white; border:none; width:26px; height:26px; border-radius:50%; cursor:pointer; font-size:0.75rem;">
             <i class="fa-solid fa-trash"></i>
           </button>
         ` : ''}
         <div class="souvenir-body">
-          <div class="souvenir-title">${s.title}</div>
-          <div class="souvenir-date">${s.date}</div>
+          <div class="souvenir-title">${escapeClientHtml(s.title)}</div>
+          ${s.note ? `<div class="souvenir-note-text">${escapeClientHtml(s.note)}</div>` : ''}
+          <div class="souvenir-date">${escapeClientHtml(s.date)}</div>
         </div>
       `;
       grid.appendChild(card);
@@ -2563,16 +3185,23 @@ function decodeCruiseCabin(rawInput) {
 function getCruiseStoredCabin() {
   if (!currentTrip) return "";
   const tripKey = currentTrip.id || 'current';
-  return localStorage.getItem(`girardot_cruise_cabin_${tripKey}`) || "";
+  const stored = localStorage.getItem(getClientScopedKey('cruise_cabin', tripKey));
+  if (stored) return stored;
+  if (window.GirardotAuth) {
+    const pers = window.GirardotAuth.getSessionTripPersonalization(currentTrip.id);
+    if (pers && pers.cabinNumber) return String(pers.cabinNumber).trim();
+  }
+  return "";
 }
 
 function saveCruiseStoredCabin(val) {
   if (!currentTrip) return;
   const tripKey = currentTrip.id || 'current';
+  const key = getClientScopedKey('cruise_cabin', tripKey);
   if (val) {
-    localStorage.setItem(`girardot_cruise_cabin_${tripKey}`, val.trim());
+    localStorage.setItem(key, val.trim());
   } else {
-    localStorage.removeItem(`girardot_cruise_cabin_${tripKey}`);
+    localStorage.removeItem(key);
   }
 }
 
@@ -3836,7 +4465,34 @@ function renderContactsAndAlert() {
 // 6. LEAFLET MAP LOGIC
 function initMap() {
   const mapElement = document.getElementById('travel-map');
-  if (!mapElement || typeof L === 'undefined') return;
+  if (!mapElement) return;
+  if (typeof L === 'undefined' || (isStandaloneArchiveMode() && navigator.onLine === false)) {
+    mapElement.classList.add('map-offline-fallback');
+    const days = (currentTrip && Array.isArray(currentTrip.itinerary)) ? currentTrip.itinerary : [];
+    const itemsHtml = days.map(d => {
+      const hasGps = d.lat && d.lng;
+      const gpsHref = hasGps ? getGpsUrl(d.lat, d.lng, d.title || d.city) : '';
+      return `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid #eef2ef;">
+          <div>
+            <div style="font-size:0.8rem; font-weight:800; color:var(--primary-dark);">${escapeClientHtml(formatDayLabel(d, 'Jour'))}${d.city ? ` • ${escapeClientHtml(d.city)}` : ''}</div>
+            <div style="font-size:0.76rem; color:#475569;">${escapeClientHtml(d.title || '')}</div>
+          </div>
+          ${gpsHref ? `<a href="${gpsHref}" target="_blank" rel="noopener noreferrer" class="btn-entry-gps" style="flex-shrink:0;"><i class="fa-solid fa-location-arrow"></i> GPS</a>` : ''}
+        </div>
+      `;
+    }).join('');
+    mapElement.innerHTML = `
+      <div style="font-size:0.84rem; font-weight:800; color:var(--primary-dark); margin-bottom:6px;">
+        <i class="fa-solid fa-wifi" style="color:var(--accent-gold); margin-right:6px;"></i>
+        Carte interactive disponible dès qu'une connexion Internet est active
+      </div>
+      <p style="font-size:0.76rem; color:#64748b; margin-bottom:10px;">Liste des étapes et points GPS du voyage :</p>
+      ${itemsHtml || '<p style="font-size:0.78rem; color:#64748b;">Aucune étape géolocalisée.</p>'}
+    `;
+    return;
+  }
+  mapElement.classList.remove('map-offline-fallback');
 
   if (leafletMap) {
     updateMapFilterButtonsVisibility();
@@ -3931,17 +4587,20 @@ function renderMapMarkers(filterCategory = 'all') {
 
         if (!isNaN(itemLat) && !isNaN(itemLng) && (itemLat !== 0 || itemLng !== 0)) {
           const gpsUrl = getGpsUrl(itemLat, itemLng, item.title);
+          const isMulti = Boolean(item.endDay && Number(item.endDay) > Number(item.day));
+          const pinText = isMulti ? `${item.day}-${item.endDay}` : `${item.day}`;
+          const itemDayLabel = formatDayLabel(item, 'Jour');
           const icon = L.divIcon({
             className: 'custom-map-pin',
-            html: `<div style="background:#144534; color:white; border-radius:50%; width:26px; height:26px; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:800; border:2px solid white; box-shadow:0 2px 6px rgba(0,0,0,0.3);">${item.day}</div>`,
-            iconSize: [26, 26],
-            iconAnchor: [13, 13]
+            html: `<div style="background:#144534; color:white; border-radius:999px; min-width:26px; height:26px; padding:0 ${isMulti ? '5px' : '0'}; display:inline-flex; align-items:center; justify-content:center; font-size:${isMulti ? '10px' : '11px'}; font-weight:800; border:2px solid white; box-shadow:0 2px 6px rgba(0,0,0,0.3); white-space:nowrap;">${pinText}</div>`,
+            iconSize: [isMulti ? 36 : 26, 26],
+            iconAnchor: [isMulti ? 18 : 13, 13]
           });
 
           const marker = L.marker([itemLat, itemLng], { icon: icon }).addTo(leafletMap);
           marker.bindPopup(`
             <div style="font-family:'Archivo',sans-serif; max-width:210px;">
-              <strong style="color:#144534;">Jour ${item.day} • ${item.city || ''}</strong><br>
+              <strong style="color:#144534;">${itemDayLabel} • ${item.city || ''}</strong><br>
               <div style="font-size:12px; margin:4px 0;">${item.title}</div>
               <a href="${gpsUrl}" target="_blank" style="display:inline-block; margin-top:6px; background:#0284c7; color:white; padding:4px 10px; border-radius:4px; font-size:11px; text-decoration:none; font-weight:bold;">
                 <i class="fa-solid fa-location-arrow"></i> Lancer GPS
@@ -3954,6 +4613,7 @@ function renderMapMarkers(filterCategory = 'all') {
 
         // Points des visites précises du jour si géolocalisées
         if (item.timeline && Array.isArray(item.timeline)) {
+          const itemDayLabel = formatDayLabel(item, 'Jour');
           item.timeline.forEach(visit => {
             const vLat = parseFloat(visit.lat);
             const vLng = parseFloat(visit.lng);
@@ -3969,7 +4629,7 @@ function renderMapMarkers(filterCategory = 'all') {
               const vMarker = L.marker([vLat, vLng], { icon: icon }).addTo(leafletMap);
               vMarker.bindPopup(`
                 <div style="font-family:'Archivo',sans-serif; max-width:210px;">
-                  <span style="font-size:10px; background:#e0f2fe; color:#0369a1; padding:2px 6px; border-radius:4px; font-weight:bold;">Jour ${item.day} • ${visit.time || 'Visite'}</span>
+                  <span style="font-size:10px; background:#e0f2fe; color:#0369a1; padding:2px 6px; border-radius:4px; font-weight:bold;">${itemDayLabel} • ${visit.time || 'Visite'}</span>
                   <div style="font-size:12px; font-weight:bold; margin:4px 0 2px; color:#0f172a;">${visit.title}</div>
                   ${visit.subtitle ? `<div style="font-size:11px; color:#64748b; margin-bottom:4px;">${visit.subtitle}</div>` : ''}
                   <a href="${gpsUrl}" target="_blank" style="display:inline-block; margin-top:4px; background:#0284c7; color:white; padding:3px 8px; border-radius:4px; font-size:11px; text-decoration:none; font-weight:bold;">
@@ -4263,10 +4923,13 @@ let currentPendingScan = null; // Données en cours de validation dans le modal 
 let inMemoryPersonalDocs = null;
 
 function getClientPersonalDocsKey() {
-  return `girardot_personal_docs_${currentTrip ? currentTrip.id : 'default'}`;
+  return getClientScopedKey('personal_docs', currentTrip ? currentTrip.id : 'default');
 }
 
 function getClientPersonalDocs() {
+  if (isStandaloneArchiveMode()) {
+    return [];
+  }
   if (inMemoryPersonalDocs !== null) {
     return inMemoryPersonalDocs;
   }
@@ -4403,14 +5066,15 @@ function renderClientDocuments() {
   const container = document.getElementById('client-documents-list');
   if (!container) return;
 
+  const nominativeDocs = getNominativeTravelerDocs();
   const agencyDocs = (currentTrip && currentTrip.documents) ? currentTrip.documents.map(d => ({ ...d, source: 'agency' })) : [];
   const personalDocs = getClientPersonalDocs().map(d => ({ ...d, source: 'personal' }));
-  const allDocs = [...agencyDocs, ...personalDocs];
+  const allDocs = [...nominativeDocs, ...agencyDocs, ...personalDocs];
 
   // Mettre à jour les compteurs des badges de filtre
   const counts = {
     all: allDocs.length,
-    agency: agencyDocs.length,
+    agency: agencyDocs.length + nominativeDocs.length,
     flight: allDocs.filter(d => d.type === 'flight').length,
     voucher: allDocs.filter(d => d.type === 'voucher').length,
     identity: allDocs.filter(d => d.type === 'identity').length,
@@ -4426,7 +5090,7 @@ function renderClientDocuments() {
   // Filtrer la liste
   let filtered = allDocs;
   if (activeDocFilter === 'agency') {
-    filtered = allDocs.filter(d => d.source === 'agency');
+    filtered = allDocs.filter(d => d.source === 'agency' || d.source === 'nominative');
   } else if (activeDocFilter !== 'all') {
     filtered = allDocs.filter(d => d.type === activeDocFilter);
   }
@@ -4453,14 +5117,19 @@ function renderClientDocuments() {
   filtered.forEach(doc => {
     const typeInfo = getDocTypeInfo(doc.type);
     const isAgency = doc.source === 'agency';
+    const isNominative = doc.source === 'nominative';
     const card = document.createElement('div');
-    card.className = `client-doc-card ${isAgency ? 'agency-doc' : 'personal-doc'}`;
+    card.className = `client-doc-card ${isNominative ? 'nominative-doc' : (isAgency ? 'agency-doc' : 'personal-doc')}`;
+
+    const badgeClass = isNominative ? 'doc-badge-nominative' : (isAgency ? 'doc-badge-agency' : 'doc-badge-personal');
+    const badgeIcon = isNominative ? 'fa-id-badge' : (isAgency ? 'fa-building' : 'fa-user-shield');
+    const badgeLabel = isNominative ? 'Document Nominatif • Votre Dossier' : (isAgency ? 'Document Agence' : 'Mon Coffre-Fort');
 
     card.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px; gap:8px;">
-        <span class="doc-badge-source ${isAgency ? 'doc-badge-agency' : 'doc-badge-personal'}">
-          <i class="fa-solid ${isAgency ? 'fa-building' : 'fa-user-shield'}"></i>
-          ${isAgency ? 'Document Agence' : 'Mon Coffre-Fort'}
+        <span class="doc-badge-source ${badgeClass}">
+          <i class="fa-solid ${badgeIcon}"></i>
+          ${badgeLabel}
         </span>
         <span style="font-size:0.75rem; font-weight:700; color:${typeInfo.color}; display:inline-flex; align-items:center; gap:4px;">
           <i class="fa-solid ${typeInfo.icon}"></i> ${typeInfo.label}
@@ -4630,9 +5299,10 @@ function saveNewClientDocument() {
 }
 
 function findDocById(docId) {
+  const nominativeDocs = getNominativeTravelerDocs();
   const agencyDocs = (currentTrip && currentTrip.documents) ? currentTrip.documents.map(d => ({ ...d, source: 'agency' })) : [];
   const personalDocs = getClientPersonalDocs().map(d => ({ ...d, source: 'personal' }));
-  return [...agencyDocs, ...personalDocs].find(d => d.id === docId);
+  return [...nominativeDocs, ...agencyDocs, ...personalDocs].find(d => d.id === docId);
 }
 
 function openDocQrModal(docId) {

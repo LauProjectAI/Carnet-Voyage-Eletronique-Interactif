@@ -1,4 +1,4 @@
-const CACHE_NAME = 'carnet-girardot-v27';
+const CACHE_NAME = 'carnet-girardot-v38';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -6,15 +6,20 @@ const ASSETS_TO_CACHE = [
   './conducteur.html',
   './style.css',
   './storage_service.js',
+  './auth_service.js',
+  './admin_access.js',
   './app.js',
+  './carnet_export.js',
   './admin.js',
   './conducteur.js',
   './data.js',
   './cruise_fleet.js',
   './gemini_service.js',
   './voyages/index_voyages.js',
+  './voyages/access_registry.json',
   './manifest.json',
   './icon-girardot.svg',
+  './logo-groupe-girardot.svg',
   './icon-192.png',
   './icon-512.png',
   'https://fonts.googleapis.com/css2?family=Archivo:wght@300;400;500;600;700;800&display=swap',

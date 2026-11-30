@@ -28,16 +28,36 @@
 
     <!-- Top Minimal Branding & Emergency Row -->
     <header class="editorial-topbar">
-      <a href="#" class="brand-minimal" onclick="switchMainTab('tab-today'); return false;">
-        <div>
-          <div class="logo-text">Voyages Girardot</div>
-          <span class="logo-sub">DEPUIS 1920</span>
-        </div>
-      </a>
-      <div class="top-right-actions">
-        <a href="#sos" class="sos-badge" onclick="switchMainTab('tab-pratique'); return false;" title="Assistance et urgence 24/7">
-          <i class="fa-solid fa-phone"></i> SOS
+      <div class="topbar-main-row">
+        <a href="#" class="brand-minimal" onclick="switchMainTab('tab-today'); return false;">
+          <img id="brand-girardot-logo" src="logo-groupe-girardot.svg" alt="" width="42" height="34" class="brand-logo-mark" decoding="async">
+          <img id="brand-partner-logo" class="brand-partner-logo" src="" alt="Logo partenaire" style="display:none;">
+          <div class="brand-text-group">
+            <div class="logo-text" id="brand-logo-text">Voyages Girardot</div>
+            <span class="logo-sub" id="brand-logo-sub">DEPUIS 1920</span>
+          </div>
         </a>
+        <div class="top-right-actions">
+          <button type="button" id="client-auth-btn" onclick="openClientAuthPortal()" style="background:#eef7f2; color:#144534; border:1px solid #bbf7d0; border-radius:999px; padding:5px 11px; font-size:0.74rem; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:5px;" title="Espace personnel — Connexion ou Mes Voyages">
+            <i class="fa-solid fa-user-lock"></i> <span>Connexion</span>
+          </button>
+          <div class="sos-actions-col">
+            <a href="#sos" class="sos-badge" onclick="switchMainTab('tab-pratique'); return false;" title="Assistance et urgence 24/7">
+              <i class="fa-solid fa-phone" aria-hidden="true"></i> SOS
+            </a>
+            <div class="topbar-export-tools" role="group" aria-label="Imprimer ou télécharger le carnet">
+              <button type="button" id="btn-print-carnet" class="topbar-icon-btn" onclick="printClientCarnet()" aria-label="Imprimer le carnet ou enregistrer en PDF" title="Imprimer / Enregistrer en PDF">
+                <i class="fa-solid fa-print" aria-hidden="true"></i>
+              </button>
+              <button type="button" id="btn-download-carnet" class="topbar-icon-btn" onclick="downloadClientCarnet()" aria-label="Télécharger le carnet souvenir hors-ligne" title="Télécharger le carnet pour le conserver hors-ligne">
+                <i class="fa-solid fa-download" aria-hidden="true"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="topbar-title-row">
+        <span class="topbar-carnet-title">Carnet de Voyages</span>
       </div>
     </header>
 
@@ -55,6 +75,9 @@
             <h1 id="destination-hero-title" style="color:white; font-size:1.45rem; font-weight:800; margin:0; line-height:1.2;"></h1>
           </div>
         </div>
+
+        <!-- Bandeau Personnalisé Voyageur & Groupe (Lot 2) -->
+        <div id="traveler-personal-banner" style="display:none;"></div>
 
         <!-- Titre Editorial du Jour -->
         <div class="day-focus-header">
@@ -127,17 +150,36 @@
 
       <!-- 4. VUE "MES SOUVENIRS / TEMPS LIBRE" (Capture de photos et carnet) -->
       <section id="tab-souvenirs" class="tab-page-view" style="padding: 16px 20px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:8px; flex-wrap:wrap;">
           <h2 style="font-size:1.3rem; font-weight:800; color:var(--primary-dark);">
             <i class="fa-solid fa-images" style="color:var(--accent-gold); margin-right:6px;"></i> Mes Souvenirs
           </h2>
-          <button id="add-souvenir-btn" class="btn-entry-gps" style="background:var(--primary-color); color:white; padding:6px 14px;">
-            <i class="fa-solid fa-camera"></i> Ajouter une photo
-          </button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="add-souvenir-note-btn" class="btn-entry-gps" onclick="toggleSouvenirNoteComposer()" style="background:#eef7f2; color:var(--primary-color); border:1px solid #cfe2d8; padding:6px 12px; cursor:pointer;">
+              <i class="fa-solid fa-pen-to-square"></i> Note
+            </button>
+            <button type="button" id="add-souvenir-btn" class="btn-entry-gps" style="background:var(--primary-color); color:white; padding:6px 14px; border:none; cursor:pointer;">
+              <i class="fa-solid fa-camera"></i> Ajouter une photo
+            </button>
+          </div>
         </div>
         <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:16px;">
-          Vos clichés et anecdotes capturés pendant votre périple (conservés sur votre smartphone).
+          Vos clichés et anecdotes capturés pendant votre périple.
         </p>
+
+        <div id="souvenir-note-composer" class="souvenir-note-composer" style="display:none;">
+          <div style="font-size:0.86rem; font-weight:800; color:var(--primary-dark); margin-bottom:8px;">
+            <i class="fa-solid fa-feather-pointed" style="color:var(--accent-gold); margin-right:6px;"></i> Ajouter une anecdote ou note souvenir
+          </div>
+          <input type="text" id="souvenir-note-title" class="form-control" placeholder="Titre (ex: Dîner sur le port)" style="margin-bottom:8px;">
+          <textarea id="souvenir-note-text" class="form-control" rows="3" placeholder="Écrivez votre souvenir ou anecdote du voyage..." style="margin-bottom:10px; resize:vertical;"></textarea>
+          <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button type="button" onclick="toggleSouvenirNoteComposer(false)" class="btn-entry-gps" style="background:#f1f5f9; color:#475569; border:none; cursor:pointer;">Annuler</button>
+            <button type="button" onclick="saveSouvenirNoteFromComposer()" class="btn-entry-gps" style="background:var(--primary-color); color:white; border:none; cursor:pointer;">
+              <i class="fa-solid fa-check"></i> Enregistrer la note
+            </button>
+          </div>
+        </div>
 
         <!-- Zone de saisie d'un nouveau souvenir -->
         <input type="file" id="camera-file-input" accept="image/*" style="display:none;">
@@ -493,8 +535,10 @@
   <!-- Data & Application Logic -->
   <script src="storage_service.js"></script>
   <script src="voyages/index_voyages.js"></script>
+  <script src="auth_service.js"></script>
   <script src="data.js"></script>
   <script src="cruise_fleet.js"></script>
   <script src="app.js"></script>
+  <script src="carnet_export.js"></script>
 </body>
 </html>
