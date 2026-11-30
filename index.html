@@ -38,26 +38,21 @@
           </div>
         </a>
         <div class="top-right-actions">
-          <button type="button" id="client-auth-btn" onclick="openClientAuthPortal()" style="background:#eef7f2; color:#144534; border:1px solid #bbf7d0; border-radius:999px; padding:5px 11px; font-size:0.74rem; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:5px;" title="Espace personnel — Connexion ou Mes Voyages">
+          <button type="button" id="client-auth-btn" onclick="openClientAuthPortal()" style="background:#eef7f2; color:#144534; border:1px solid #bbf7d0; border-radius:999px; padding:5px 11px; font-size:0.74rem; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:5px; white-space:nowrap;" title="Espace personnel — Connexion ou Mes Voyages">
             <i class="fa-solid fa-user-lock"></i> <span>Connexion</span>
           </button>
-          <div class="sos-actions-col">
-            <a href="#sos" class="sos-badge" onclick="switchMainTab('tab-pratique'); return false;" title="Assistance et urgence 24/7">
-              <i class="fa-solid fa-phone" aria-hidden="true"></i> SOS
-            </a>
-            <div class="topbar-export-tools" role="group" aria-label="Imprimer ou télécharger le carnet">
-              <button type="button" id="btn-print-carnet" class="topbar-icon-btn" onclick="printClientCarnet()" aria-label="Imprimer le carnet ou enregistrer en PDF" title="Imprimer / Enregistrer en PDF">
-                <i class="fa-solid fa-print" aria-hidden="true"></i>
-              </button>
-              <button type="button" id="btn-download-carnet" class="topbar-icon-btn" onclick="downloadClientCarnet()" aria-label="Télécharger le carnet souvenir hors-ligne" title="Télécharger le carnet pour le conserver hors-ligne">
-                <i class="fa-solid fa-download" aria-hidden="true"></i>
-              </button>
-            </div>
+          <div class="topbar-export-tools" role="group" aria-label="Imprimer ou télécharger le carnet">
+            <button type="button" id="btn-print-carnet" class="topbar-icon-btn" onclick="printClientCarnet()" aria-label="Imprimer le carnet ou enregistrer en PDF" title="Imprimer / Enregistrer en PDF">
+              <i class="fa-solid fa-print" aria-hidden="true"></i>
+            </button>
+            <button type="button" id="btn-download-carnet" class="topbar-icon-btn" onclick="downloadClientCarnet()" aria-label="Télécharger le carnet souvenir hors-ligne" title="Télécharger le carnet pour le conserver hors-ligne">
+              <i class="fa-solid fa-download" aria-hidden="true"></i>
+            </button>
           </div>
         </div>
       </div>
       <div class="topbar-title-row">
-        <span class="topbar-carnet-title">Carnet de Voyages</span>
+        <span class="topbar-carnet-title">Carnet de Voyage</span>
       </div>
     </header>
 

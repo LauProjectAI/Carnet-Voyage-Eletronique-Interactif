@@ -115,22 +115,16 @@ body {
 
 .top-right-actions {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
   flex-shrink: 0;
-}
-
-.sos-actions-col {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 5px;
 }
 
 .topbar-export-tools {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .topbar-icon-btn {
@@ -201,18 +195,15 @@ body {
     gap: 8px;
   }
   .brand-minimal {
-    gap: 8px;
+    gap: 7px;
   }
   .top-right-actions {
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 4px;
-  }
-  .sos-actions-col {
-    gap: 4px;
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
   }
   .topbar-export-tools {
-    gap: 5px;
+    gap: 4px;
   }
   .topbar-icon-btn {
     min-inline-size: 26px;
@@ -220,13 +211,15 @@ body {
     padding: 3px 6px;
     font-size: 0.74rem;
   }
-  .top-right-actions .sos-badge {
-    padding: 3px 10px;
-    font-size: 0.7rem;
-  }
   #client-auth-btn {
-    padding: 4px 10px !important;
+    padding: 4px 9px !important;
     font-size: 0.7rem !important;
+    max-inline-size: 135px;
+  }
+  #client-auth-btn span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
@@ -242,17 +235,17 @@ body {
     gap: 6px;
   }
   .brand-minimal {
-    gap: 7px;
+    gap: 6px;
   }
   .brand-logo-mark {
-    inline-size: 34px;
+    inline-size: 32px;
   }
   .brand-minimal .logo-text {
-    font-size: 1.04rem;
+    font-size: 0.96rem;
     letter-spacing: 0.1px;
   }
   #client-auth-btn {
-    padding: 3px 8px !important;
+    padding: 4px 8px !important;
     font-size: 0.68rem !important;
   }
 }
