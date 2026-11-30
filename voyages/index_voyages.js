@@ -32,7 +32,7 @@ window.AVAILABLE_TRIPS = [
   {
     id: "chicago",
     alias: "chicago",
-    aliases: ["chicago"],
+    aliases: ["chicago", "chicago-elan", "voyage-1791552514414"],
     title: "Chicago",
     subtitle: "Elan Chalon",
     dates: "23/02/2027 au 28/02/2027",
@@ -74,15 +74,6 @@ window.AVAILABLE_TRIPS = [
     subtitle: "Des Grands Lacs aux Sommets Alpins",
     dates: "Du 6 au 13 juin 2026",
     file: "voyages/italie-dolomites-2026.json"
-  },
-  {
-    id: "voyage-1791552514414",
-    alias: "chicago",
-    aliases: ["chicago", "chicago-elan"],
-    title: "Chicago",
-    subtitle: "Elan Chalon",
-    dates: "23/02/2027 au 28/02/2027",
-    file: "voyages/voyage-1791552514414 Chicago Elan.json"
   },
   {
     id: "croisiere-costa-smeralda-2026",

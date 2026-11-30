@@ -1169,9 +1169,26 @@ function showDiscreetSyncToast(message) {
   }, 4000);
 }
 
+function shouldAcceptServerTripUpdate(localTrip, serverTrip) {
+  if (!serverTrip || !serverTrip.itinerary) return false;
+  const localTs = (localTrip && localTrip.updatedAt) ? Date.parse(localTrip.updatedAt) : NaN;
+  const serverTs = serverTrip.updatedAt ? Date.parse(serverTrip.updatedAt) : NaN;
+
+  if (Number.isFinite(localTs)) {
+    if (!Number.isFinite(serverTs) || serverTs < localTs) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function revalidateTripDataFromServer() {
+  if (isStandaloneArchiveMode()) return;
   const urlParams = new URLSearchParams(window.location.search);
-  const candidateId = urlParams.get('id') || urlParams.get('trip');
+  const tripParam = urlParams.get('trip');
+  if (tripParam && tripParam.length > 50) return;
+
+  const candidateId = urlParams.get('id') || tripParam;
   const targetId = candidateId || (currentTrip ? currentTrip.id : null);
   if (!targetId || targetId.length > 50) return;
 
@@ -1190,6 +1207,10 @@ function revalidateTripDataFromServer() {
     })
     .then(freshData => {
       if (!freshData || !freshData.itinerary) return;
+      if (!shouldAcceptServerTripUpdate(currentTrip, freshData)) {
+        console.log("Version locale plus récente que le serveur, conservation des modifications locales.");
+        return;
+      }
       
       const hashFields = (t) => JSON.stringify({
         title: t.title,

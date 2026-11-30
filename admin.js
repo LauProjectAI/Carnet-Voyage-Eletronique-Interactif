@@ -310,6 +310,7 @@ function saveTripToCatalogAndStorage(trip) {
   const cleanSlug = slugifyTitle(trip.title);
   const oldId = trip.id;
   trip.id = cleanSlug;
+  trip.updatedAt = new Date().toISOString();
   currentTripId = cleanSlug;
 
   if (oldId && oldId !== cleanSlug && oldId !== '__blank__') {

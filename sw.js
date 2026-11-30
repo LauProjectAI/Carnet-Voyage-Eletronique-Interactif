@@ -1,4 +1,4 @@
-const CACHE_NAME = 'carnet-girardot-v39';
+const CACHE_NAME = 'carnet-girardot-v40';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
