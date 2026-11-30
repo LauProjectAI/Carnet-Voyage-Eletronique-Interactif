@@ -17,6 +17,30 @@
   const PLAIN_PWD_CACHE_KEY = 'girardot_admin_plain_pwds_cache';
   let adminRegistry = null;
   let activeAccessSubTab = 'travelers';
+  const selectedTravelerIds = new Set();
+  let accessSearchQuery = '';
+  let lastRenderedAccessTripId = '';
+  let batchStepIndex = 0;
+
+  function isValidEmailAddress(str) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(str || '').trim());
+  }
+
+  function formatShortFrDate(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return '';
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    return `${dd}/${mm}`;
+  }
+
+  function getTravelerEmailForTrip(acc) {
+    if (!acc || typeof acc !== 'object') return '';
+    if (acc.email && isValidEmailAddress(acc.email)) return String(acc.email).trim();
+    if (acc.login && isValidEmailAddress(acc.login)) return String(acc.login).trim();
+    return '';
+  }
 
   function esc(str) {
     return String(str || '')
@@ -1001,6 +1025,23 @@
     const activeTravelers = getActiveTripTravelerAccounts();
     const staff = adminRegistry.staffAccounts || [];
 
+    const currentTripId = (typeof tripData !== 'undefined' && tripData && tripData.id) ? tripData.id : '';
+    if (currentTripId !== lastRenderedAccessTripId) {
+      selectedTravelerIds.clear();
+      accessSearchQuery = '';
+      const searchInputEl = document.getElementById('adm-access-search-input');
+      if (searchInputEl) searchInputEl.value = '';
+      lastRenderedAccessTripId = currentTripId;
+    } else {
+      const validIds = new Set(activeTravelers.map(a => a.id));
+      Array.from(selectedTravelerIds).forEach(id => {
+        if (!validIds.has(id)) selectedTravelerIds.delete(id);
+      });
+    }
+
+    const filteredTravelers = filterTravelersForAccessList(activeTravelers, accessSearchQuery);
+    updateAccessSelectionBarUI(activeTravelers, filteredTravelers);
+
     if (countTravEl) countTravEl.innerText = activeTravelers.length;
     if (countStaffEl) countStaffEl.innerText = staff.length;
 
@@ -1013,20 +1054,34 @@
             <p style="font-size:0.82rem; margin-bottom:12px;">Cliquez sur <strong>« Synchro Passagers / Rooming »</strong>, importez un export <strong>CSV LogiTO</strong> ou ajoutez une fiche manuellement.</p>
           </div>
         `;
+      } else if (filteredTravelers.length === 0) {
+        travelersListEl.innerHTML = `
+          <div style="background:white; border:1px dashed #cbd5e1; border-radius:12px; padding:22px; text-align:center; color:#64748b;">
+            <i class="fa-solid fa-magnifying-glass" style="font-size:1.6rem; color:#94a3b8; margin-bottom:6px;"></i>
+            <div style="font-weight:800; color:#1e293b; margin-bottom:4px;">Aucun voyageur ne correspond à « ${esc(accessSearchQuery)} »</div>
+            <button type="button" onclick="setAccessTravelerSearchFilter('')" class="btn-secondary" style="font-size:0.78rem; padding:5px 12px; margin-top:4px;">Effacer la recherche</button>
+          </div>
+        `;
       } else {
-        travelersListEl.innerHTML = activeTravelers.map(acc => {
+        travelersListEl.innerHTML = filteredTravelers.map(acc => {
           const entry = acc.trips.find(t => t.tripId === tripData.id) || {};
           const otherCount = acc.trips.length - 1;
           const plainPwd = getPlainPwd(acc.id);
           const opts = Array.isArray(entry.options) ? entry.options : [];
           const docs = Array.isArray(entry.personalDocs) ? entry.personalDocs : [];
+          const isSelected = selectedTravelerIds.has(acc.id);
+          const sentLabel = formatShortFrDate(entry.lastEmailSentAt);
 
           return `
-            <div class="section-box" style="border-left:4px solid var(--primary-color); background:white; margin-bottom:14px;">
+            <div id="traveler-card-${esc(acc.id)}" class="section-box" style="border-left:4px solid ${isSelected ? '#0284c7' : 'var(--primary-color)'}; background:${isSelected ? '#f8fbff' : 'white'}; margin-bottom:14px; transition:background 0.15s, border-color 0.15s;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; border-bottom:1px solid #f1f5f9; padding-bottom:8px;">
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <label style="display:inline-flex; align-items:center; cursor:pointer; margin:0;" title="Sélectionner ce client pour l’envoi">
+                    <input type="checkbox" class="traveler-select-chk" data-acc-id="${esc(acc.id)}" ${isSelected ? 'checked' : ''} onchange="toggleTravelerSelection('${esc(acc.id)}', this.checked)" style="width:17px; height:17px; accent-color:#0284c7; cursor:pointer;">
+                  </label>
                   <strong style="font-size:1rem; color:var(--primary-dark);">${esc(acc.displayName || 'Voyageur')}</strong>
                   ${entry.dossierRef ? `<span style="background:#fef3c7; color:#92400e; font-size:0.72rem; font-weight:800; padding:2px 8px; border-radius:999px;">Dossier ${esc(entry.dossierRef)}</span>` : ''}
+                  ${sentLabel ? `<span style="background:#dcfce7; color:#15803d; font-size:0.72rem; font-weight:800; padding:2px 8px; border-radius:999px;" title="Dernier envoi / brouillon généré"><i class="fa-solid fa-check-double"></i> Envoyé le ${esc(sentLabel)}</span>` : ''}
                   ${otherCount > 0 ? `<span style="background:#e0f2fe; color:#0369a1; font-size:0.72rem; font-weight:800; padding:2px 8px; border-radius:999px;">+${otherCount} autre(s) voyage(s)</span>` : ''}
                 </div>
                 <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -1362,9 +1417,7 @@
       ? travelerAcc.trips.find(item => item.tripId === tripId)
       : null;
 
-    const defaultTo = (travelerAcc && travelerAcc.login && String(travelerAcc.login).includes('@'))
-      ? String(travelerAcc.login).trim()
-      : '';
+    const defaultTo = getTravelerEmailForTrip(travelerAcc);
     const to = ov.to !== undefined ? String(ov.to).trim() : defaultTo;
 
     const fallbackName = travelerAcc
@@ -1637,6 +1690,41 @@
     };
   }
 
+  async function markTravelersEmailSent(accountIds) {
+    if (!Array.isArray(accountIds) || accountIds.length === 0) return;
+    if (typeof tripData === 'undefined' || !tripData || !tripData.id) return;
+    await ensureAdminRegistryLoaded(false);
+    const idSet = new Set(accountIds);
+    const nowIso = new Date().toISOString();
+    let changed = false;
+
+    (adminRegistry.travelerAccounts || []).forEach(acc => {
+      if (!idSet.has(acc.id)) return;
+      const entry = Array.isArray(acc.trips) ? acc.trips.find(t => t.tripId === tripData.id) : null;
+      if (entry) {
+        entry.lastEmailSentAt = nowIso;
+        changed = true;
+      }
+    });
+
+    if (changed) {
+      await persistAdminRegistryLocally();
+      await renderAdminAccessTab();
+      const batchDialog = typeof document !== 'undefined' ? document.getElementById('batch-send-email-modal') : null;
+      if (batchDialog && (batchDialog.open || batchDialog.hasAttribute('open'))) {
+        renderBatchSendEmailModalContent();
+      }
+    }
+  }
+
+  function markSingleModalTravelerAsSent() {
+    const sel = typeof document !== 'undefined' ? document.getElementById('email-traveler-select') : null;
+    const accountId = sel ? sel.value : '';
+    if (accountId) {
+      markTravelersEmailSent([accountId]);
+    }
+  }
+
   function sendClientEmailViaMailto() {
     const { to, subject, body } = getModalEmailFields();
     const feedbackEl = document.getElementById('send-email-feedback');
@@ -1656,6 +1744,7 @@
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+    markSingleModalTravelerAsSent();
   }
 
   function downloadClientEmailEml() {
@@ -1668,6 +1757,7 @@
       feedbackEl.style.color = '#047857';
       feedbackEl.textContent = '✓ Brouillon .eml téléchargé (double-cliquez dessus pour l’ouvrir dans Outlook).';
     }
+    markSingleModalTravelerAsSent();
   }
 
   function copyClientEmailToClipboard() {
@@ -1680,11 +1770,611 @@
           feedbackEl.style.color = '#047857';
           feedbackEl.textContent = '✓ Objet et message copiés dans le presse-papier !';
         }
+        markSingleModalTravelerAsSent();
       }).catch(() => {
         prompt('Copiez l’e-mail ci-dessous :', fullText);
+        markSingleModalTravelerAsSent();
       });
     } else {
       prompt('Copiez l’e-mail ci-dessous :', fullText);
+      markSingleModalTravelerAsSent();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // SÉLECTION MULTI-CLIENTS & ENVOI GROUPÉ PERSONNALISÉ (ZIP / PAS-À-PAS / CSV)
+  // ---------------------------------------------------------------------------
+  function filterTravelersForAccessList(travelers, query) {
+    const list = Array.isArray(travelers) ? travelers : [];
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return list;
+    const tripId = (typeof tripData !== 'undefined' && tripData && tripData.id) ? tripData.id : '';
+    return list.filter(acc => {
+      const entry = (Array.isArray(acc.trips) && tripId) ? (acc.trips.find(t => t.tripId === tripId) || {}) : {};
+      const hay = [
+        acc.displayName,
+        acc.firstName,
+        acc.lastName,
+        acc.login,
+        acc.email,
+        acc.dossierRef,
+        entry.dossierRef
+      ].filter(Boolean).join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  function updateAccessSelectionBarUI(allTravelers, filteredTravelers) {
+    if (typeof document === 'undefined') return;
+    const active = Array.isArray(allTravelers) ? allTravelers : getActiveTripTravelerAccounts();
+    const selectedCount = active.filter(a => selectedTravelerIds.has(a.id)).length;
+
+    const countBadge = document.getElementById('adm-access-selection-count');
+    if (countBadge) {
+      const shownSuffix = (Array.isArray(filteredTravelers) && filteredTravelers.length !== active.length)
+        ? ` (${filteredTravelers.length} affiché${filteredTravelers.length > 1 ? 's' : ''})`
+        : '';
+      countBadge.textContent = `${selectedCount} sélectionné${selectedCount > 1 ? 's' : ''}${shownSuffix}`;
+    }
+
+    const sendBtnCount = document.getElementById('btn-send-selected-count');
+    if (sendBtnCount) sendBtnCount.textContent = String(selectedCount);
+
+    const sendBtn = document.getElementById('btn-send-selected-travelers');
+    if (sendBtn) {
+      sendBtn.disabled = selectedCount === 0;
+      sendBtn.style.opacity = selectedCount === 0 ? '0.55' : '1';
+      sendBtn.style.cursor = selectedCount === 0 ? 'not-allowed' : 'pointer';
+    }
+  }
+
+  function toggleTravelerSelection(accId, checked) {
+    if (!accId) return;
+    if (checked) selectedTravelerIds.add(accId);
+    else selectedTravelerIds.delete(accId);
+
+    const card = typeof document !== 'undefined' ? document.getElementById(`traveler-card-${accId}`) : null;
+    if (card) {
+      card.style.borderLeftColor = checked ? '#0284c7' : 'var(--primary-color)';
+      card.style.background = checked ? '#f8fbff' : 'white';
+    }
+    const active = getActiveTripTravelerAccounts();
+    updateAccessSelectionBarUI(active, filterTravelersForAccessList(active, accessSearchQuery));
+  }
+
+  async function setAccessTravelerSearchFilter(query) {
+    accessSearchQuery = String(query || '');
+    await renderAdminAccessTab();
+  }
+
+  async function selectTravelersForEmail(mode) {
+    await ensureAdminRegistryLoaded(false);
+    const active = getActiveTripTravelerAccounts();
+    const filtered = filterTravelersForAccessList(active, accessSearchQuery);
+    const tripId = (typeof tripData !== 'undefined' && tripData && tripData.id) ? tripData.id : '';
+
+    if (mode === 'none') {
+      selectedTravelerIds.clear();
+    } else if (mode === 'all') {
+      filtered.forEach(acc => selectedTravelerIds.add(acc.id));
+    } else if (mode === 'unsent') {
+      selectedTravelerIds.clear();
+      filtered.forEach(acc => {
+        const entry = Array.isArray(acc.trips) ? acc.trips.find(t => t.tripId === tripId) : null;
+        if (!entry || !entry.lastEmailSentAt) {
+          selectedTravelerIds.add(acc.id);
+        }
+      });
+    }
+    await renderAdminAccessTab();
+  }
+
+  function getSelectedTravelersForActiveTrip() {
+    const active = getActiveTripTravelerAccounts();
+    return active.filter(acc => selectedTravelerIds.has(acc.id));
+  }
+
+  async function openSendSelectedTravelersFlow() {
+    await ensureAdminRegistryLoaded(false);
+    const selected = getSelectedTravelersForActiveTrip();
+    if (selected.length === 0) {
+      alert('Veuillez d’abord cocher au moins un voyageur.');
+      return;
+    }
+    if (selected.length === 1) {
+      await openSendClientEmailModal(selected[0].id);
+      return;
+    }
+    await openBatchSendEmailModal();
+  }
+
+  // Constructeur ZIP sans compression (méthode STORE 0) 100 % autonome en JS pur
+  function encodeUtf8Bytes(input) {
+    if (input instanceof Uint8Array) return input;
+    const str = String(input || '');
+    if (typeof TextEncoder !== 'undefined') {
+      return new TextEncoder().encode(str);
+    }
+    if (typeof Buffer !== 'undefined') {
+      return Uint8Array.from(Buffer.from(str, 'utf8'));
+    }
+    const arr = new Uint8Array(str.length);
+    for (let i = 0; i < str.length; i++) arr[i] = str.charCodeAt(i) & 0xff;
+    return arr;
+  }
+
+  function crc32Bytes(u8) {
+    let crc = 0xffffffff;
+    for (let i = 0; i < u8.length; i++) {
+      crc ^= u8[i];
+      for (let b = 0; b < 8; b++) {
+        crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+      }
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  function buildUncompressedZipUint8Array(entries) {
+    const files = Array.isArray(entries) ? entries : [];
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+
+    files.forEach(item => {
+      const nameBytes = encodeUtf8Bytes(item && item.filename ? item.filename : 'fichier.txt');
+      const dataBytes = encodeUtf8Bytes(item && item.content ? item.content : '');
+      const crc = crc32Bytes(dataBytes);
+      const size = dataBytes.length;
+
+      // Local File Header (30 octets + nom)
+      const lfh = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(lfh.buffer);
+      lv.setUint32(0, 0x04034b50, true); // signature
+      lv.setUint16(4, 20, true);         // version needed 2.0
+      lv.setUint16(6, 0x0800, true);     // UTF-8 filename flag
+      lv.setUint16(8, 0, true);          // method STORE
+      lv.setUint16(10, 0, true);         // mod time
+      lv.setUint16(12, 0x5421, true);    // mod date
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, size, true);
+      lv.setUint32(22, size, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);         // extra length
+      lfh.set(nameBytes, 30);
+
+      localParts.push(lfh, dataBytes);
+
+      // Central Directory Header (46 octets + nom)
+      const cdh = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(cdh.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);     // UTF-8 filename flag
+      cv.setUint16(10, 0, true);         // method STORE
+      cv.setUint16(12, 0, true);
+      cv.setUint16(14, 0x5421, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, size, true);
+      cv.setUint32(24, size, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);    // relative offset of local header
+      cdh.set(nameBytes, 46);
+
+      centralParts.push(cdh);
+      offset += lfh.length + dataBytes.length;
+    });
+
+    const cdOffset = offset;
+    let cdSize = 0;
+    centralParts.forEach(p => { cdSize += p.length; });
+
+    // End of Central Directory (22 octets)
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, cdSize, true);
+    ev.setUint32(16, cdOffset, true);
+    ev.setUint16(20, 0, true);
+
+    const totalSize = cdOffset + cdSize + eocd.length;
+    const out = new Uint8Array(totalSize);
+    let cursor = 0;
+    localParts.forEach(p => { out.set(p, cursor); cursor += p.length; });
+    centralParts.forEach(p => { out.set(p, cursor); cursor += p.length; });
+    out.set(eocd, cursor);
+    return out;
+  }
+
+  function downloadBinaryFile(filename, uint8Array, mimeType) {
+    const blob = new Blob([uint8Array], { type: mimeType || 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  function sanitizeEmlFilenamePart(str) {
+    const clean = String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    return clean || 'voyageur';
+  }
+
+  function installBatchEmailDialogFallback() {
+    if (typeof document === 'undefined' || typeof HTMLDialogElement === 'undefined') return;
+    if ('closedBy' in HTMLDialogElement.prototype) return;
+    const dialog = document.getElementById('batch-send-email-modal');
+    if (!dialog || dialog.dataset.lightDismissBound === '1') return;
+    dialog.dataset.lightDismissBound = '1';
+    const isOutside = (e) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (e) => { pressedOutside = isOutside(e); });
+    dialog.addEventListener('pointerup', (e) => { if (pressedOutside && isOutside(e)) dialog.close(); });
+  }
+
+  async function openBatchSendEmailModal() {
+    if (typeof document === 'undefined' || typeof tripData === 'undefined' || !tripData) return;
+    await ensureAdminRegistryLoaded(false);
+    const dialog = document.getElementById('batch-send-email-modal');
+    if (!dialog) return;
+
+    installBatchEmailDialogFallback();
+    batchStepIndex = 0;
+
+    const linkInput = document.getElementById('batch-email-trip-link-input');
+    if (linkInput) linkInput.value = getActiveClientShareLinkForEmail();
+
+    const feedbackEl = document.getElementById('batch-email-feedback');
+    if (feedbackEl) feedbackEl.textContent = '';
+
+    renderBatchSendEmailModalContent();
+
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) dialog.showModal();
+    } else {
+      dialog.setAttribute('open', 'open');
+    }
+  }
+
+  function closeBatchSendEmailModal() {
+    const dialog = typeof document !== 'undefined' ? document.getElementById('batch-send-email-modal') : null;
+    if (!dialog) return;
+    if (typeof dialog.close === 'function' && dialog.open) {
+      dialog.close();
+    } else {
+      dialog.removeAttribute('open');
+    }
+  }
+
+  function renderBatchSendEmailModalContent() {
+    if (typeof document === 'undefined' || typeof tripData === 'undefined' || !tripData) return;
+    const selected = getSelectedTravelersForActiveTrip();
+    const tripId = tripData.id || '';
+
+    const subEl = document.getElementById('batch-email-subtitle');
+    if (subEl) {
+      subEl.textContent = `${selected.length} client(s) sélectionné(s) — e-mails individuels personnalisés avec identifiants et mots de passe`;
+    }
+
+    const alertsEl = document.getElementById('batch-email-alerts');
+    const listEl = document.getElementById('batch-email-recipients-list');
+    const stepPanelEl = document.getElementById('batch-step-panel');
+    const zipBtn = document.getElementById('btn-batch-download-zip');
+    const csvBtn = document.getElementById('btn-batch-export-csv');
+
+    const missingEmailAccounts = selected.filter(acc => !getTravelerEmailForTrip(acc));
+    const missingPwdAccounts = selected.filter(acc => !acc.passwordHash || !getPlainPwd(acc.id));
+
+    if (alertsEl) {
+      if (missingEmailAccounts.length === 0 && missingPwdAccounts.length === 0) {
+        alertsEl.style.display = 'none';
+        alertsEl.innerHTML = '';
+      } else {
+        const msgs = [];
+        if (missingEmailAccounts.length > 0) {
+          msgs.push(`<strong>${missingEmailAccounts.length}</strong> client(s) sélectionné(s) sans adresse e-mail valide (ex. identifiant non e-mail).`);
+        }
+        if (missingPwdAccounts.length > 0) {
+          msgs.push(`<strong>${missingPwdAccounts.length}</strong> client(s) sans mot de passe en clair mémorisé sur ce navigateur.`);
+        }
+        alertsEl.style.display = 'block';
+        alertsEl.innerHTML = `
+          <div style="display:flex; align-items:flex-start; gap:8px; margin-bottom:8px;">
+            <i class="fa-solid fa-triangle-exclamation" style="margin-top:2px; color:#d97706;"></i>
+            <div>${msgs.join('<br>')}</div>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            ${missingPwdAccounts.length > 0 ? `
+              <button type="button" id="btn-batch-gen-missing-pwds" onclick="generateMissingPasswordsForSelected()" class="btn-secondary" style="font-size:0.76rem; padding:5px 10px; background:white; color:#92400e; border-color:#f59e0b; font-weight:800;">
+                <i class="fa-solid fa-key"></i> Générer les MDP manquants (sélection)
+              </button>
+            ` : ''}
+            ${missingEmailAccounts.length > 0 ? `
+              <button type="button" id="btn-batch-exclude-no-email" onclick="excludeSelectedWithoutEmail()" class="btn-secondary" style="font-size:0.76rem; padding:5px 10px; background:white; color:#b45309; border-color:#fcd34d; font-weight:800;">
+                <i class="fa-solid fa-user-minus"></i> Exclure les clients sans e-mail
+              </button>
+            ` : ''}
+          </div>
+        `;
+      }
+    }
+
+    if (zipBtn) zipBtn.disabled = selected.length === 0;
+    if (csvBtn) csvBtn.disabled = selected.length === 0;
+
+    if (listEl) {
+      if (selected.length === 0) {
+        listEl.innerHTML = '<div style="padding:14px; text-align:center; color:#64748b; font-size:0.8rem;">Aucun client sélectionné.</div>';
+      } else {
+        listEl.innerHTML = selected.map(acc => {
+          const entry = Array.isArray(acc.trips) ? (acc.trips.find(t => t.tripId === tripId) || {}) : {};
+          const email = getTravelerEmailForTrip(acc);
+          const plainPwd = getPlainPwd(acc.id);
+          const sentLabel = formatShortFrDate(entry.lastEmailSentAt);
+          return `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid #e2e8f0; font-size:0.78rem; background:white;">
+              <div style="min-width:0; flex:1;">
+                <div style="font-weight:800; color:#0f172a; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span>${esc(acc.displayName || acc.login || 'Voyageur')}</span>
+                  ${entry.dossierRef ? `<span style="background:#fef3c7; color:#92400e; font-size:0.68rem; padding:1px 6px; border-radius:999px;">${esc(entry.dossierRef)}</span>` : ''}
+                  ${sentLabel ? `<span style="background:#dcfce7; color:#15803d; font-size:0.68rem; padding:1px 6px; border-radius:999px;">Envoyé le ${esc(sentLabel)}</span>` : ''}
+                </div>
+                <div style="color:${email ? '#475569' : '#b45309'}; font-size:0.74rem; margin-top:2px;">
+                  ${email ? `<i class="fa-solid fa-envelope"></i> ${esc(email)}` : '<i class="fa-solid fa-triangle-exclamation"></i> E-mail manquant'}
+                  &nbsp;•&nbsp;
+                  ${plainPwd ? `<span style="color:#047857; font-weight:700;"><i class="fa-solid fa-key"></i> MDP prêt</span>` : '<span style="color:#b45309; font-weight:700;"><i class="fa-solid fa-key"></i> MDP non mémorisé</span>'}
+                </div>
+              </div>
+              <button type="button" onclick="removeFromBatchSelection('${esc(acc.id)}')" title="Retirer de cet envoi" style="background:none; border:1px solid #e2e8f0; border-radius:6px; color:#64748b; width:24px; height:24px; cursor:pointer; font-size:0.9rem; line-height:1;">&times;</button>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    if (stepPanelEl) {
+      if (selected.length === 0) {
+        stepPanelEl.innerHTML = '<div style="font-size:0.8rem; color:#64748b;">Sélectionnez au moins un client pour utiliser l’assistant pas-à-pas.</div>';
+        return;
+      }
+      if (batchStepIndex >= selected.length) batchStepIndex = selected.length - 1;
+      if (batchStepIndex < 0) batchStepIndex = 0;
+
+      const currentAcc = selected[batchStepIndex];
+      const currentPwd = getPlainPwd(currentAcc.id);
+      const linkInput = document.getElementById('batch-email-trip-link-input');
+      const customLink = linkInput && linkInput.value.trim() ? linkInput.value.trim() : getActiveClientShareLinkForEmail();
+      const draft = buildClientEmailDraft(tripData, currentAcc, currentPwd, { link: customLink });
+      const currentEntry = Array.isArray(currentAcc.trips) ? (currentAcc.trips.find(t => t.tripId === tripId) || {}) : {};
+      const sentLabel = formatShortFrDate(currentEntry.lastEmailSentAt);
+
+      stepPanelEl.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <div style="font-weight:800; font-size:0.84rem; color:#0f172a;">
+            <i class="fa-solid fa-list-ol" style="color:#0284c7;"></i> 3. Assistant pas-à-pas messagerie — Client <span id="batch-step-counter">${batchStepIndex + 1} / ${selected.length}</span>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button type="button" onclick="prevBatchStepByStepItem()" class="btn-secondary" ${batchStepIndex === 0 ? 'disabled' : ''} style="font-size:0.74rem; padding:4px 10px;">
+              <i class="fa-solid fa-chevron-left"></i> Précédent
+            </button>
+            <button type="button" onclick="nextBatchStepByStepItem()" class="btn-secondary" ${batchStepIndex >= selected.length - 1 ? 'disabled' : ''} style="font-size:0.74rem; padding:4px 10px;">
+              Suivant <i class="fa-solid fa-chevron-right"></i>
+            </button>
+          </div>
+        </div>
+        <div style="background:white; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; font-size:0.78rem; margin-bottom:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
+            <strong>${esc(currentAcc.displayName || currentAcc.login || 'Voyageur')}</strong>
+            ${sentLabel ? `<span style="background:#dcfce7; color:#15803d; font-size:0.7rem; font-weight:800; padding:2px 8px; border-radius:999px;">Envoyé le ${esc(sentLabel)}</span>` : '<span style="background:#f1f5f9; color:#475569; font-size:0.7rem; font-weight:700; padding:2px 8px; border-radius:999px;">À envoyer</span>'}
+          </div>
+          <div style="color:#475569; margin-bottom:4px;"><strong>À :</strong> ${draft.to ? esc(draft.to) : '<span style="color:#b45309;">(aucun e-mail renseigné)</span>'} &nbsp;|&nbsp; <strong>Objet :</strong> ${esc(draft.subject)}</div>
+          <pre style="margin:6px 0 0; white-space:pre-wrap; font-family:inherit; font-size:0.74rem; color:#334155; max-height:95px; overflow-y:auto; background:#f8fafc; padding:8px; border-radius:6px; border:1px solid #f1f5f9;">${esc(draft.body)}</pre>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
+          <button type="button" id="btn-batch-step-eml" onclick="downloadCurrentBatchStepEml()" class="btn-secondary" style="font-size:0.78rem; padding:6px 12px; background:white; color:#0369a1; border-color:#93c5fd; font-weight:700;">
+            <i class="fa-solid fa-envelope-open-text"></i> Brouillon .eml
+          </button>
+          <button type="button" id="btn-batch-step-mailto" onclick="sendCurrentBatchStepViaMailto()" class="btn-save-main" style="font-size:0.78rem; padding:6px 14px; background:#0284c7;">
+            <i class="fa-solid fa-paper-plane"></i> Ouvrir dans ma messagerie
+          </button>
+        </div>
+      `;
+    }
+  }
+
+  async function generateMissingPasswordsForSelected() {
+    if (typeof tripData === 'undefined' || !tripData || !tripData.id) return;
+    await ensureAdminRegistryLoaded(false);
+    const selected = getSelectedTravelersForActiveTrip();
+    let count = 0;
+    for (const acc of selected) {
+      if (!acc.passwordHash || !getPlainPwd(acc.id)) {
+        const pwd = global.GirardotAuth.generateReadablePassword(6);
+        acc.passwordHash = await global.GirardotAuth.hashPassword(pwd);
+        setPlainPwd(acc.id, pwd);
+        count++;
+      }
+    }
+    await persistAdminRegistryLocally();
+    await renderAdminAccessTab();
+    renderBatchSendEmailModalContent();
+    const feedbackEl = document.getElementById('batch-email-feedback');
+    if (feedbackEl) {
+      feedbackEl.style.color = '#047857';
+      feedbackEl.textContent = `✓ ${count} mot(s) de passe généré(s) pour la sélection.`;
+    }
+  }
+
+  async function excludeSelectedWithoutEmail() {
+    const selected = getSelectedTravelersForActiveTrip();
+    let removed = 0;
+    selected.forEach(acc => {
+      if (!getTravelerEmailForTrip(acc)) {
+        selectedTravelerIds.delete(acc.id);
+        removed++;
+      }
+    });
+    batchStepIndex = 0;
+    await renderAdminAccessTab();
+    const remaining = getSelectedTravelersForActiveTrip();
+    if (remaining.length === 0) {
+      closeBatchSendEmailModal();
+      alert('Aucun client sélectionné ne dispose d’une adresse e-mail valide.');
+      return;
+    }
+    renderBatchSendEmailModalContent();
+    const feedbackEl = document.getElementById('batch-email-feedback');
+    if (feedbackEl) {
+      feedbackEl.style.color = '#0369a1';
+      feedbackEl.textContent = `✓ ${removed} client(s) sans e-mail retiré(s) de cet envoi.`;
+    }
+  }
+
+  async function removeFromBatchSelection(accId) {
+    if (!accId) return;
+    selectedTravelerIds.delete(accId);
+    await renderAdminAccessTab();
+    if (getSelectedTravelersForActiveTrip().length === 0) {
+      closeBatchSendEmailModal();
+      return;
+    }
+    renderBatchSendEmailModalContent();
+  }
+
+  async function downloadBatchEmlZip() {
+    if (typeof tripData === 'undefined' || !tripData) return;
+    const selected = getSelectedTravelersForActiveTrip();
+    if (selected.length === 0) return;
+
+    const linkInput = document.getElementById('batch-email-trip-link-input');
+    const customLink = linkInput && linkInput.value.trim() ? linkInput.value.trim() : getActiveClientShareLinkForEmail();
+
+    const usedNames = new Set();
+    const entries = selected.map((acc, idx) => {
+      const plainPwd = getPlainPwd(acc.id);
+      const draft = buildClientEmailDraft(tripData, acc, plainPwd, { link: customLink });
+      const eml = buildEmlFileContent(draft);
+      const prefix = String(idx + 1).padStart(2, '0');
+      const baseSlug = sanitizeEmlFilenamePart(acc.displayName || acc.lastName || acc.login || 'voyageur');
+      let filename = `${prefix}-${baseSlug}.eml`;
+      let suffix = 2;
+      while (usedNames.has(filename)) {
+        filename = `${prefix}-${baseSlug}-${suffix++}.eml`;
+      }
+      usedNames.add(filename);
+      return { filename, content: eml };
+    });
+
+    const zipBytes = buildUncompressedZipUint8Array(entries);
+    const slug = tripData.id || 'voyage';
+    downloadBinaryFile(`Emails-Carnet-${slug}.zip`, zipBytes, 'application/zip');
+
+    await markTravelersEmailSent(selected.map(a => a.id));
+    const feedbackEl = document.getElementById('batch-email-feedback');
+    if (feedbackEl) {
+      feedbackEl.style.color = '#047857';
+      feedbackEl.textContent = `✓ Archive .zip téléchargée (${entries.length} brouillons .eml individuels) et clients marqués « Envoyé ».`;
+    }
+  }
+
+  async function exportSelectedMailMergeCsv() {
+    if (typeof tripData === 'undefined' || !tripData || !tripData.id) return;
+    await ensureAdminRegistryLoaded(false);
+    const selected = getSelectedTravelersForActiveTrip();
+    if (selected.length === 0) {
+      alert('Aucun client sélectionné.');
+      return;
+    }
+    const csv = buildMailMergeCsv(tripData, selected, getPlainPwdMap(), getBasePublicSiteUrl());
+    downloadTextFile(`publipostage-selection-${tripData.id}.csv`, csv, 'text/csv;charset=utf-8');
+    await markTravelersEmailSent(selected.map(a => a.id));
+    const feedbackEl = document.getElementById('batch-email-feedback');
+    if (feedbackEl) {
+      feedbackEl.style.color = '#047857';
+      feedbackEl.textContent = `✓ CSV publipostage exporté pour ${selected.length} client(s) sélectionné(s).`;
+    }
+  }
+
+  async function sendCurrentBatchStepViaMailto() {
+    const selected = getSelectedTravelersForActiveTrip();
+    if (!selected[batchStepIndex]) return;
+    const acc = selected[batchStepIndex];
+    const linkInput = document.getElementById('batch-email-trip-link-input');
+    const customLink = linkInput && linkInput.value.trim() ? linkInput.value.trim() : getActiveClientShareLinkForEmail();
+    const draft = buildClientEmailDraft(tripData, acc, getPlainPwd(acc.id), { link: customLink });
+    const mailtoUrl = `mailto:${encodeURIComponent(draft.to)}?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`;
+
+    const a = document.createElement('a');
+    a.href = mailtoUrl;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+
+    const feedbackEl = document.getElementById('batch-email-feedback');
+    if (feedbackEl) {
+      feedbackEl.style.color = mailtoUrl.length > 1850 ? '#b45309' : '#047857';
+      feedbackEl.textContent = mailtoUrl.length > 1850
+        ? `⚠ E-mail long pour mailto: (${acc.displayName || 'client'}) — utilisez « Brouillon .eml » si votre messagerie le tronque.`
+        : `✓ Messagerie ouverte pour ${acc.displayName || draft.to || 'le client'}.`;
+    }
+
+    if (batchStepIndex < selected.length - 1) batchStepIndex++;
+    await markTravelersEmailSent([acc.id]);
+  }
+
+  async function downloadCurrentBatchStepEml() {
+    const selected = getSelectedTravelersForActiveTrip();
+    if (!selected[batchStepIndex]) return;
+    const acc = selected[batchStepIndex];
+    const linkInput = document.getElementById('batch-email-trip-link-input');
+    const customLink = linkInput && linkInput.value.trim() ? linkInput.value.trim() : getActiveClientShareLinkForEmail();
+    const draft = buildClientEmailDraft(tripData, acc, getPlainPwd(acc.id), { link: customLink });
+    const eml = buildEmlFileContent(draft);
+    const baseSlug = sanitizeEmlFilenamePart(acc.displayName || acc.lastName || acc.login || 'voyageur');
+    downloadTextFile(`Email-Carnet-${baseSlug}.eml`, eml, 'message/rfc822;charset=utf-8');
+
+    const feedbackEl = document.getElementById('batch-email-feedback');
+    if (feedbackEl) {
+      feedbackEl.style.color = '#047857';
+      feedbackEl.textContent = `✓ Brouillon .eml téléchargé pour ${acc.displayName || acc.login || 'le client'}.`;
+    }
+
+    if (batchStepIndex < selected.length - 1) batchStepIndex++;
+    await markTravelersEmailSent([acc.id]);
+  }
+
+  function prevBatchStepByStepItem() {
+    if (batchStepIndex > 0) {
+      batchStepIndex--;
+      renderBatchSendEmailModalContent();
+    }
+  }
+
+  function nextBatchStepByStepItem() {
+    const selected = getSelectedTravelersForActiveTrip();
+    if (batchStepIndex < selected.length - 1) {
+      batchStepIndex++;
+      renderBatchSendEmailModalContent();
     }
   }
 
@@ -1721,6 +2411,22 @@
   global.sendClientEmailViaMailto = sendClientEmailViaMailto;
   global.downloadClientEmailEml = downloadClientEmailEml;
   global.copyClientEmailToClipboard = copyClientEmailToClipboard;
+  global.toggleTravelerSelection = toggleTravelerSelection;
+  global.setAccessTravelerSearchFilter = setAccessTravelerSearchFilter;
+  global.selectTravelersForEmail = selectTravelersForEmail;
+  global.openSendSelectedTravelersFlow = openSendSelectedTravelersFlow;
+  global.openBatchSendEmailModal = openBatchSendEmailModal;
+  global.closeBatchSendEmailModal = closeBatchSendEmailModal;
+  global.renderBatchSendEmailModalContent = renderBatchSendEmailModalContent;
+  global.generateMissingPasswordsForSelected = generateMissingPasswordsForSelected;
+  global.excludeSelectedWithoutEmail = excludeSelectedWithoutEmail;
+  global.removeFromBatchSelection = removeFromBatchSelection;
+  global.downloadBatchEmlZip = downloadBatchEmlZip;
+  global.exportSelectedMailMergeCsv = exportSelectedMailMergeCsv;
+  global.sendCurrentBatchStepViaMailto = sendCurrentBatchStepViaMailto;
+  global.downloadCurrentBatchStepEml = downloadCurrentBatchStepEml;
+  global.prevBatchStepByStepItem = prevBatchStepByStepItem;
+  global.nextBatchStepByStepItem = nextBatchStepByStepItem;
   global.addNewStaffAccount = addNewStaffAccount;
   global.updateStaffAccountField = updateStaffAccountField;
   global.toggleStaffTripAssignment = toggleStaffTripAssignment;
@@ -1734,6 +2440,9 @@
     buildMailMergeCsv,
     buildClientEmailDraft,
     buildEmlFileContent,
+    buildUncompressedZipUint8Array,
+    isValidEmailAddress,
+    formatShortFrDate,
     sanitizeRegistryForPublish,
     upsertTravelerForTrip,
     ensureAdminRegistryLoaded,

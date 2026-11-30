@@ -873,6 +873,31 @@
             </div>
           </div>
 
+          <!-- Barre de recherche, sélection & envoi ciblé -->
+          <div id="adm-access-selection-bar" class="section-box" style="background:linear-gradient(135deg, #f0fdf4 0%, #eff6ff 100%); border:1px solid #bbf7d0; margin-bottom:14px; padding:10px 14px;">
+            <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+              <div style="position:relative; flex:1 1 220px; min-width:190px;">
+                <i class="fa-solid fa-magnifying-glass" style="position:absolute; left:10px; top:50%; transform:translateY(-50%); color:#64748b; font-size:0.78rem; pointer-events:none;"></i>
+                <input type="search" id="adm-access-search-input" class="form-control" oninput="setAccessTravelerSearchFilter(this.value)" placeholder="Rechercher un voyageur (nom, dossier, e-mail)..." style="padding-left:30px; font-size:0.8rem; background:white;">
+              </div>
+              <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+                <button type="button" onclick="selectTravelersForEmail('all')" class="btn-secondary" style="font-size:0.76rem; padding:6px 10px; background:white; font-weight:700;" title="Sélectionner tous les voyageurs affichés">
+                  <i class="fa-solid fa-check-double"></i> Tous
+                </button>
+                <button type="button" onclick="selectTravelersForEmail('unsent')" class="btn-secondary" style="font-size:0.76rem; padding:6px 10px; background:white; color:#0369a1; border-color:#bae6fd; font-weight:700;" title="Sélectionner uniquement ceux pas encore envoyés">
+                  <i class="fa-solid fa-envelope"></i> Non envoyés
+                </button>
+                <button type="button" onclick="selectTravelersForEmail('none')" class="btn-secondary" style="font-size:0.76rem; padding:6px 10px; background:white; color:#64748b;" title="Tout désélectionner">
+                  Aucun
+                </button>
+              </div>
+              <span id="adm-access-selection-count" style="font-size:0.78rem; font-weight:800; color:#144534; background:#dcfce7; padding:5px 10px; border-radius:999px;">0 sélectionné</span>
+              <button type="button" id="btn-send-selected-travelers" onclick="openSendSelectedTravelersFlow()" class="btn-save-main" disabled style="font-size:0.8rem; padding:7px 14px; background:#0284c7; opacity:0.55; cursor:not-allowed;">
+                <i class="fa-solid fa-paper-plane"></i> Envoyer à la sélection (<span id="btn-send-selected-count">0</span>)
+              </button>
+            </div>
+          </div>
+
           <div id="adm-access-travelers-list"></div>
         </div>
 
@@ -1385,6 +1410,72 @@
           <i class="fa-solid fa-paper-plane"></i> Ouvrir dans ma messagerie
         </button>
       </div>
+    </div>
+  </dialog>
+
+  <!-- MODALE ENVOI GROUPÉ PERSONNALISÉ (MULTI-CLIENTS) -->
+  <dialog id="batch-send-email-modal" class="girardot-admin-dialog" closedby="any" aria-labelledby="batch-email-modal-title">
+    <div style="padding:16px 20px; background:linear-gradient(135deg, #144534 0%, #0d2c21 100%); color:white; display:flex; justify-content:space-between; align-items:center; gap:12px;">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <i class="fa-solid fa-envelopes-bulk" style="color:#e5b869; font-size:1.2rem;" aria-hidden="true"></i>
+        <div>
+          <h1 id="batch-email-modal-title" style="margin:0; font-size:1.05rem; font-weight:800; color:white;">Envoi groupé personnalisé</h1>
+          <p id="batch-email-subtitle" style="margin:2px 0 0; font-size:0.74rem; color:#cbd5e1;">Brouillons nominatifs individuels (lien, identifiant et mot de passe de chaque client)</p>
+        </div>
+      </div>
+      <button type="button" onclick="closeBatchSendEmailModal()" aria-label="Fermer la fenêtre" style="background:none; border:none; color:#e2e8f0; font-size:1.4rem; line-height:1; cursor:pointer; padding:4px;">&times;</button>
+    </div>
+
+    <div style="padding:18px 20px; overflow-y:auto; flex:1; background:#ffffff;">
+      <!-- Alertes pré-envoi (e-mail manquant / MDP manquant) -->
+      <div id="batch-email-alerts" style="display:none; margin-bottom:14px; background:#fffbeb; border:1px solid #fcd34d; border-radius:12px; padding:12px 14px; font-size:0.8rem; color:#92400e;"></div>
+
+      <div class="form-group" style="margin-bottom:12px;">
+        <label for="batch-email-trip-link-input">Lien du carnet de voyage inclus dans les messages :</label>
+        <input type="url" id="batch-email-trip-link-input" class="form-control" oninput="renderBatchSendEmailModalContent()" style="font-family:monospace; font-size:0.78rem;">
+      </div>
+
+      <!-- Récapitulatif des clients sélectionnés -->
+      <div style="margin-bottom:14px;">
+        <div style="font-size:0.8rem; font-weight:800; color:#1e293b; margin-bottom:6px;">
+          <i class="fa-solid fa-users-viewfinder" style="color:#0284c7;"></i> Clients sélectionnés :
+        </div>
+        <div id="batch-email-recipients-list" style="max-height:190px; overflow-y:auto; border:1px solid #e2e8f0; border-radius:10px; background:#f8fafc;"></div>
+      </div>
+
+      <!-- Les 3 modes d'envoi -->
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px; margin-bottom:14px;">
+        <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:12px; padding:12px; display:flex; flex-direction:column; justify-content:space-between; gap:8px;">
+          <div>
+            <div style="font-weight:800; font-size:0.84rem; color:#1e40af;"><i class="fa-solid fa-file-zipper"></i> 1. Archive .zip de brouillons (.eml)</div>
+            <div style="font-size:0.74rem; color:#334155; margin-top:3px;">1 fichier Outlook personnalisé par client, prêt à ouvrir et envoyer sans saisie.</div>
+          </div>
+          <button type="button" id="btn-batch-download-zip" onclick="downloadBatchEmlZip()" class="btn-save-main" style="width:100%; font-size:0.8rem; padding:8px 12px; background:#0284c7;">
+            <i class="fa-solid fa-download"></i> Télécharger le .zip (.eml)
+          </button>
+        </div>
+
+        <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:12px; padding:12px; display:flex; flex-direction:column; justify-content:space-between; gap:8px;">
+          <div>
+            <div style="font-weight:800; font-size:0.84rem; color:#166534;"><i class="fa-solid fa-file-csv"></i> 2. Export CSV Publipostage</div>
+            <div style="font-size:0.74rem; color:#334155; margin-top:3px;">Tableur filtré uniquement sur la sélection (Word / Brevo / Outlook).</div>
+          </div>
+          <button type="button" id="btn-batch-export-csv" onclick="exportSelectedMailMergeCsv()" class="btn-secondary" style="width:100%; font-size:0.8rem; padding:8px 12px; background:white; color:#15803d; border-color:#86efac; font-weight:800;">
+            <i class="fa-solid fa-file-export"></i> Exporter CSV sélection
+          </button>
+        </div>
+      </div>
+
+      <!-- Option 3 : Assistant pas-à-pas messagerie -->
+      <div id="batch-step-panel" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:12px 14px;"></div>
+
+      <div id="batch-email-feedback" style="font-size:0.8rem; font-weight:700; min-height:1.2em; margin-top:10px;"></div>
+    </div>
+
+    <div style="padding:14px 20px; background:#f8fafc; border-top:1px solid #e2e8f0; display:flex; justify-content:flex-end; align-items:center;">
+      <button type="button" onclick="closeBatchSendEmailModal()" class="btn-secondary" style="font-size:0.82rem; padding:8px 16px;">
+        Fermer
+      </button>
     </div>
   </dialog>
 
