@@ -5,7 +5,7 @@
   "dates": "9 au 16 janvier 2027",
   "startDate": "2027-01-09",
   "endDate": "2027-01-16",
-  "coverImage": "https://upload.wikimedia.org/wikipedia/commons/b/b8/Envol_enflamme.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+  "coverImage": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/68/Aurora_in_the_Swedish_Lapland_sky.jpg/960px-Aurora_in_the_Swedish_Lapland_sky.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
   "intro": "Quand la Laponie vous fait vibrer ! Située en majeure partie au-dessus du cercle polaire, la Laponie du nord est l'une des rares régions du monde où l'on peut encore découvrir une nature immaculée et sauvage, vivre des instants de silence et de paix . Un dépaysement total ! Ce séjour, essentiellement dédié aux plaisirs de la nature, vous permettra de découvrir, les rennes et la culture des Samis, la modernité de la motoneige, en passant par les mythiques chiens de traîneaux, les célèbres huskies aux yeux bleus...",
   "alert": {
     "title": "Formalités indispensables",
@@ -113,7 +113,8 @@
           "lng": null,
           "address": ""
         }
-      ]
+      ],
+      "dayNumber": 1
     },
     {
       "day": 2,
@@ -121,7 +122,7 @@
       "title": "Séjour avec 6 excursions incluses",
       "highlight": "Séjour libre (6 jours)",
       "city": "Kemi Tornio",
-      "description": "Journées libres en pension complète, demi-pension ou nuit+petit-déjeuner selon le programme. Explorez votre destination de vacances grâce à des activités neige incluses dans votre séjour : • Village du Père Noël (trajet ≃ 1h45 / 2h et 2h sur place) : Visite du village, le \"Santa Claus Village\" de Rovaniemi en Finlande dont le centre est traversé par le cercle polaire. De nombreuses activités (payantes sur place) vous y attendent : rencontre avec le Père Noël dans sa maison, prendre un fika (café avec petit gâteau sec local) dans la maison de la Mère Noël, promenade en traineaux tirés par des rennes, photos avec les rennes... Dans cette découverte du village est incluse l'entrée au \" Santa Pets' Village \" : ferme avec de nombreuses espèces d'animaux comme les rennes, alpagas, poneys, moutons... Une visite pleine de joie et de lumières de Noël ! Excursion en demi-journée. En matinée : retour à l'hôtel pour le déjeuner. En après-midi : départ de l'hôtel après le déjeuner. • Balade en raquettes (2h) : Avec un guide connaissant parfaitement le territoire et son écosystème, vous partirez en raquettes depuis l'hôtel à travers les forêts, rivières et lacs gelés... Promenade déconseillée aux enfants de moins de 7 ans. • Pêche sous glace (2h) : Départ à pied de l'hôtel pour une partie de pêche sous glace endiablée sur une rivière gelée. Expérience insolite et originale. À noter : Cette activité est soumise aux conditions météo et à l'autorisation de la mairie. Dans le cas où l'activité ne pourrait se dérouler normalement, elle sera remboursée. • Balade en chiens de traîneaux : Tirés par un traîneau à chiens, vous serez dirigé par votre \"musher\" qui vous fera vivre l'expérience d'une balade ( ≃ 5/6 km) sur le fleuve gelé Torne. Boisson chaude incluse. En début de saison, il est possible que le fleuve ne soit pas encore gelé. 3 à 4 personnes maximum par traîneau (1 à 2 adultes + enfants), pas de possibilité de conduire le traîneau. • Randonnée en motoneige (2h) : Que vous soyez au volant ou derrière le conducteur, les sensations sont garanties ! 2 personnes par motoneige, vous conduirez tour à tour la moitié du temps, à travers les lacs et les rivières gelées principalement. Pour conduire, être âgé de 18 ans minimum et permis de conduire obligatoire. Les enfants à partir de 1,40 m peuvent être passagers à l'arrière de la motoneige (ils payent alors le prix adulte). Les enfants de 4 à 14 ans seront tirés sur une luge accrochée à la motoneige du guide. Ils sont sous la responsabilité des parents. • Ferme de rennes (2h) : Visite d'une ferme pour découvrir un troupeau de rennes élevés par les Samis qui vous expliqueront le mode de vie de ces animaux selon les saisons.",
+      "description": "Journées libres en pension complète, demi-pension ou nuit+petit-déjeuner selon le programme. \nExplorez votre destination de vacances grâce à des activités neige incluses dans votre séjour, les jours exacts seront définis sur place en fonction de la météo. Le programme journalier sera affiché sur des tableaux dans le hall de l'hôtel.\n\n • Village du Père Noël (trajet ≃ 1h45 / 2h et 2h sur place) : Visite du village, le \"Santa Claus Village\" de Rovaniemi en Finlande dont le centre est traversé par le cercle polaire. De nombreuses activités (payantes sur place) vous y attendent : rencontre avec le Père Noël dans sa maison, prendre un fika (café avec petit gâteau sec local) dans la maison de la Mère Noël, promenade en traineaux tirés par des rennes, photos avec les rennes... Dans cette découverte du village est incluse l'entrée au \" Santa Pets' Village \" : ferme avec de nombreuses espèces d'animaux comme les rennes, alpagas, poneys, moutons... Une visite pleine de joie et de lumières de Noël ! Excursion en demi-journée. En matinée : retour à l'hôtel pour le déjeuner. En après-midi : départ de l'hôtel après le déjeuner. \n\n• Pêche sous glace (2h) : Départ à pied de l'hôtel pour une partie de pêche sous glace endiablée sur une rivière gelée. Expérience insolite et originale. À noter : Cette activité est soumise aux conditions météo et à l'autorisation de la mairie. Dans le cas où l'activité ne pourrait se dérouler normalement, elle sera remboursée.\n\n• Balade en chiens de traîneaux : Tirés par un traîneau à chiens, vous serez dirigé par votre \"musher\" qui vous fera vivre l'expérience d'une balade ( ≃ 5/6 km) sur le fleuve gelé Torne. Boisson chaude incluse. En début de saison, il est possible que le fleuve ne soit pas encore gelé. 3 à 4 personnes maximum par traîneau (1 à 2 adultes + enfants), pas de possibilité de conduire le traîneau. \n\n• Randonnée en motoneige (2h) : Que vous soyez au volant ou derrière le conducteur, les sensations sont garanties ! 2 personnes par motoneige, vous conduirez tour à tour la moitié du temps, à travers les lacs et les rivières gelées principalement. Pour conduire, être âgé de 18 ans minimum et permis de conduire obligatoire. Les enfants à partir de 1,40 m peuvent être passagers à l'arrière de la motoneige (ils payent alors le prix adulte). Les enfants de 4 à 14 ans seront tirés sur une luge accrochée à la motoneige du guide. Ils sont sous la responsabilité des parents. \n\n• Ferme de rennes (2h) : Visite d'une ferme pour découvrir un troupeau de rennes élevés par les Samis qui vous expliqueront le mode de vie de ces animaux selon les saisons.",
       "dateStr": "Jour 2 à 7",
       "image": "",
       "lat": 65.8457589,
@@ -270,7 +271,8 @@
             }
           ]
         }
-      ]
+      ],
+      "dayNumber": 2
     },
     {
       "isRange": false,
@@ -304,7 +306,8 @@
           "lng": null,
           "address": ""
         }
-      ]
+      ],
+      "dayNumber": 8
     }
   ],
   "hotels": [
@@ -790,5 +793,6 @@
   "accessControl": {
     "requireAuth": false
   },
-  "branding": null
+  "branding": null,
+  "updatedAt": "2026-12-01T10:29:19.851Z"
 }
