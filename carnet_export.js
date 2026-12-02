@@ -415,7 +415,9 @@
   }
 
   function formatRichText(text) {
-    return escapeExportHtml(text).replace(/\n/g, '<br>');
+    return escapeExportHtml(text)
+      .replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/\r?\n/g, '<br>');
   }
 
   function buildTravelerSection(ctx) {

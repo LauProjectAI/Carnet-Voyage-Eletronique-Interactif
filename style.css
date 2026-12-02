@@ -537,8 +537,47 @@ body {
 .entry-subtitle {
   font-size: 0.8rem;
   color: var(--text-muted);
-  line-height: 1.4;
+  line-height: 1.5;
   margin-bottom: 8px;
+}
+
+.circuit-day-desc {
+  font-size: 0.84rem;
+  color: #475569;
+  line-height: 1.5;
+  margin-bottom: 10px;
+}
+
+.entry-subtitle strong,
+.circuit-day-desc strong {
+  color: var(--primary-dark);
+  font-weight: 700;
+}
+
+.rich-text-line {
+  margin-bottom: 4px;
+}
+
+.rich-text-line:last-child {
+  margin-bottom: 0;
+}
+
+.rich-para-gap {
+  height: 6px;
+}
+
+.rich-bullet-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 5px 0;
+}
+
+.rich-bullet-dot {
+  color: var(--accent-gold);
+  font-weight: 800;
+  flex-shrink: 0;
+  line-height: 1.45;
 }
 
 .entry-photo-wrapper {

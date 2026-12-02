@@ -1832,7 +1832,8 @@ function renderAdminDays() {
 
       <div class="form-group">
         <label>Description globale du programme :</label>
-        <textarea id="day-desc-${dayIndex}" class="form-control" rows="2" onchange="updateDayField(${dayIndex}, 'description', this.value)">${item.description || ''}</textarea>
+        ${renderRichTextToolbarHtml(`day-desc-${dayIndex}`)}
+        <textarea id="day-desc-${dayIndex}" class="form-control" rows="4" style="line-height:1.45; resize:vertical;" onkeydown="handleRichTextareaKeydown(event, 'day-desc-${dayIndex}')" onchange="updateDayField(${dayIndex}, 'description', this.value)">${escapeAdminTextarea(item.description || '')}</textarea>
       </div>
 
       <div class="form-group" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:12px; margin-bottom:14px;">
@@ -1902,6 +1903,121 @@ function renderAdminDays() {
   });
 }
 
+function escapeAdminTextarea(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function renderRichTextToolbarHtml(textareaId) {
+  return `
+    <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:5px; padding:4px 8px; background:#f1f5f9; border:1px solid #e2e8f0; border-radius:8px;">
+      <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+        <button type="button" onmousedown="event.preventDefault()" onclick="applyRichFormatToTextarea('${textareaId}', 'bold')" class="btn-secondary" style="font-size:0.74rem; padding:2px 8px; font-weight:800; background:white;" title="Mettre la sélection en gras (Ctrl+B)">
+          <strong>B</strong> Gras
+        </button>
+        <button type="button" onmousedown="event.preventDefault()" onclick="applyRichFormatToTextarea('${textareaId}', 'bullet')" class="btn-secondary" style="font-size:0.74rem; padding:2px 8px; background:white; font-weight:700;" title="Ajouter ou mettre en puce (•)">
+          • Puce
+        </button>
+        <button type="button" onmousedown="event.preventDefault()" onclick="applyRichFormatToTextarea('${textareaId}', 'autoBullets')" class="btn-secondary" style="font-size:0.74rem; padding:2px 8px; background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe; font-weight:700;" title="Séparer automatiquement les puces (•) à la ligne et mettre les titres en gras">
+          <i class="fa-solid fa-wand-magic-sparkles"></i> Puces auto
+        </button>
+      </div>
+      <span style="font-size:0.7rem; color:#64748b;"><code>**texte**</code> = gras • <code>Entrée</code> = saut de ligne</span>
+    </div>
+  `;
+}
+
+function applyRichFormatToTextarea(textareaId, mode) {
+  const ta = document.getElementById(textareaId);
+  if (!ta) return;
+
+  const val = ta.value || '';
+  const start = typeof ta.selectionStart === 'number' ? ta.selectionStart : val.length;
+  const end = typeof ta.selectionEnd === 'number' ? ta.selectionEnd : val.length;
+  let newVal = val;
+  let nextSelStart = start;
+  let nextSelEnd = end;
+
+  if (mode === 'bold') {
+    const selected = val.slice(start, end);
+    if (selected.length > 0) {
+      if (/^\*\*[\s\S]+\*\*$/.test(selected)) {
+        const unwrapped = selected.slice(2, -2);
+        newVal = val.slice(0, start) + unwrapped + val.slice(end);
+        nextSelStart = start;
+        nextSelEnd = start + unwrapped.length;
+      } else if (start >= 2 && val.slice(start - 2, start) === '**' && val.slice(end, end + 2) === '**') {
+        newVal = val.slice(0, start - 2) + selected + val.slice(end + 2);
+        nextSelStart = start - 2;
+        nextSelEnd = end - 2;
+      } else {
+        const trimmed = selected.replace(/\s+$/, '');
+        const trailing = selected.slice(trimmed.length);
+        const wrapped = `**${trimmed}**${trailing}`;
+        newVal = val.slice(0, start) + wrapped + val.slice(end);
+        nextSelStart = start + 2;
+        nextSelEnd = start + 2 + trimmed.length;
+      }
+    } else {
+      const placeholder = '**texte en gras**';
+      newVal = val.slice(0, start) + placeholder + val.slice(end);
+      nextSelStart = start + 2;
+      nextSelEnd = start + placeholder.length - 2;
+    }
+  } else if (mode === 'bullet') {
+    const lineStart = val.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+    let lineEnd = val.indexOf('\n', end);
+    if (lineEnd === -1) lineEnd = val.length;
+    const block = val.slice(lineStart, lineEnd);
+    const lines = block.split('\n');
+    const allBulleted = lines.every(l => !l.trim() || /^[•\-]\s+/.test(l.trim()));
+    const updatedLines = lines.map(l => {
+      if (!l.trim()) return l;
+      if (allBulleted) return l.replace(/^(\s*)[•\-]\s+/, '$1');
+      return /^[•\-]\s+/.test(l.trim()) ? l : `• ${l.trimStart()}`;
+    });
+    const replaced = updatedLines.join('\n');
+    newVal = val.slice(0, lineStart) + replaced + val.slice(lineEnd);
+    nextSelStart = lineStart;
+    nextSelEnd = lineStart + replaced.length;
+  } else if (mode === 'autoBullets') {
+    let formatted = val
+      .replace(/\s*•\s+/g, '\n\n• ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    formatted = formatted
+      .split('\n')
+      .map(line => {
+        const m = line.match(/^(•\s+)(?!\*\*)([^:\n]{2,80}?:)(\s*[\s\S]*)$/);
+        if (m) return `${m[1]}**${m[2].trim()}**${m[3]}`;
+        return line;
+      })
+      .join('\n');
+    newVal = formatted;
+    nextSelStart = 0;
+    nextSelEnd = 0;
+  }
+
+  ta.value = newVal;
+  ta.focus();
+  if (typeof ta.setSelectionRange === 'function') {
+    ta.setSelectionRange(nextSelStart, nextSelEnd);
+  }
+  ta.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function handleRichTextareaKeydown(event, textareaId) {
+  if ((event.ctrlKey || event.metaKey) && String(event.key || '').toLowerCase() === 'b') {
+    event.preventDefault();
+    applyRichFormatToTextarea(textareaId, 'bold');
+  }
+}
+
+window.applyRichFormatToTextarea = applyRichFormatToTextarea;
+window.handleRichTextareaKeydown = handleRichTextareaKeydown;
+
 function renderDayVisitsHtml(dayIndex, visits) {
   if (!visits || visits.length === 0) {
     return `<div style="font-size:0.8rem; color:#94a3b8; font-style:italic;">Aucune visite programmée pour ce jour. Cliquez sur "+ Ajouter une visite".</div>`;
@@ -1926,7 +2042,8 @@ function renderDayVisitsHtml(dayIndex, visits) {
 
       <div style="margin-bottom:6px;">
         <label style="font-size:0.75rem; font-weight:700; color:#475569;">Description / Notes :</label>
-        <input type="text" class="form-control" style="padding:4px 8px; font-size:0.82rem;" placeholder="Ex: Découverte des colonies d'otaries" value="${v.subtitle || ''}" onchange="updateVisitField(${dayIndex}, ${vIdx}, 'subtitle', this.value)">
+        ${renderRichTextToolbarHtml(`visit-sub-${dayIndex}-${vIdx}`)}
+        <textarea id="visit-sub-${dayIndex}-${vIdx}" class="form-control" rows="3" style="padding:6px 8px; font-size:0.82rem; line-height:1.45; resize:vertical;" placeholder="Ex: Découverte des colonies d'otaries" onkeydown="handleRichTextareaKeydown(event, 'visit-sub-${dayIndex}-${vIdx}')" onchange="updateVisitField(${dayIndex}, ${vIdx}, 'subtitle', this.value)">${escapeAdminTextarea(v.subtitle || '')}</textarea>
       </div>
 
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">

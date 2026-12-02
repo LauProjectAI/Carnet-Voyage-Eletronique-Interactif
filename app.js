@@ -487,6 +487,25 @@ function escapeClientHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function formatClientRichText(rawText) {
+  const src = String(rawText || '').trim();
+  if (!src) return '';
+
+  const formatInline = (text) =>
+    escapeClientHtml(text).replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
+
+  const lines = src.split(/\r?\n/);
+  return lines.map(rawLine => {
+    const line = rawLine.trim();
+    if (!line) return '<div class="rich-para-gap"></div>';
+    if (/^(?:[•\-])\s+/.test(line)) {
+      const content = line.replace(/^(?:[•\-])\s+/, '');
+      return `<div class="rich-bullet-line"><span class="rich-bullet-dot">•</span><span>${formatInline(content)}</span></div>`;
+    }
+    return `<div class="rich-text-line">${formatInline(line)}</div>`;
+  }).join('');
+}
+
 function adjustHexColor(hex, delta) {
   if (!/^#[0-9a-fA-F]{6}$/.test(String(hex || ''))) return hex;
   const num = parseInt(hex.slice(1), 16);
@@ -1370,7 +1389,7 @@ function renderTodayFocus() {
 
       <div class="timeline-content-card ${idx === 1 ? 'featured-next' : ''}">
         <div class="entry-title">${entry.title}</div>
-        <div class="entry-subtitle">${entry.subtitle || ''}</div>
+        <div class="entry-subtitle">${formatClientRichText(entry.subtitle || '')}</div>
         
         ${entry.image ? `
           <div class="entry-photo-wrapper">
@@ -1630,7 +1649,7 @@ function renderFullCircuit() {
         <span style="font-size:0.8rem; color:var(--text-muted); font-weight:600;">${item.city || ''}</span>
       </div>
       <h3 style="font-size:1rem; font-weight:800; color:var(--text-main); margin-bottom:4px;">${item.title}</h3>
-      <p style="font-size:0.84rem; color:#475569; line-height:1.45; margin-bottom:10px;">${item.description}</p>
+      <div class="circuit-day-desc">${formatClientRichText(item.description || '')}</div>
       <div style="display:flex; gap:8px;">
         <button class="btn-entry-gps" style="background:#eef7f2; color:var(--primary-color);" onclick="switchMainTab('tab-today'); selectDay(${idx});">
           <i class="fa-regular fa-calendar-check"></i> ${isMulti ? 'Voir ces journées' : 'Voir la journée'}
