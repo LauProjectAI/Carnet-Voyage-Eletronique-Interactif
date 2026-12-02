@@ -1060,6 +1060,124 @@ function installStandaloneAuthShim(snap) {
   };
 }
 
+const ADMIN_PREVIEW_PROFILE_KEY = 'girardot_admin_preview_profile';
+
+function isAdminPreviewMode() {
+  try {
+    return new URLSearchParams(window.location.search).get('preview') === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function buildFallbackDupontPreview(tripObj) {
+  const tripId = (tripObj && tripObj.id) ? String(tripObj.id) : '';
+  const isCruise = Boolean(tripObj && tripObj.isCruise);
+  return {
+    session: {
+      userId: 'preview-dupont',
+      role: 'traveler',
+      login: 'dupont@exemple.fr',
+      firstName: 'Dupont',
+      lastName: 'Dupont',
+      displayName: 'M. et Mme Dupont',
+      dossierRef: 'APERCU-001',
+      assignedTripIds: tripId ? [tripId] : [],
+      isAdminPreview: true,
+      isDemoProfile: true
+    },
+    personalization: {
+      tripId,
+      dossierRef: 'APERCU-001',
+      pickupPoint: 'Agence Voyages Girardot (Chalon-sur-Saône)',
+      pickupTime: '06h30',
+      seatNumber: isCruise ? '' : '12A / 12B',
+      cabinNumber: isCruise ? 'Pont 8 — Cabine 8142' : '',
+      roomNumber: isCruise ? '' : 'Chambre Double',
+      options: [],
+      personalDocs: []
+    }
+  };
+}
+
+function resolveAdminPreviewProfile(tripObj, registryObj) {
+  const tripId = (tripObj && tripObj.id) ? String(tripObj.id) : '';
+  try {
+    const raw = localStorage.getItem(ADMIN_PREVIEW_PROFILE_KEY);
+    if (raw) {
+      const stored = JSON.parse(raw);
+      if (stored && stored.session && (!stored.tripId || stored.tripId === tripId)) {
+        return {
+          session: stored.session,
+          personalization: stored.personalization || null
+        };
+      }
+    }
+  } catch (_) {}
+
+  const travelers = (registryObj && Array.isArray(registryObj.travelerAccounts) && tripId)
+    ? registryObj.travelerAccounts.filter(acc => acc && acc.active !== false && Array.isArray(acc.trips) && acc.trips.some(t => t.tripId === tripId))
+    : [];
+
+  if (travelers.length > 0) {
+    const firstAcc = travelers[0];
+    const entry = firstAcc.trips.find(t => t.tripId === tripId) || {};
+    const displayName = (firstAcc.displayName || [firstAcc.firstName, firstAcc.lastName].filter(Boolean).join(' ') || 'Voyageur').trim();
+    const firstName = (firstAcc.firstName || displayName.split(/\s+/)[0] || 'Voyageur').trim();
+    const dossierRef = (entry.dossierRef || firstAcc.dossierRef || '').trim();
+    return {
+      session: {
+        userId: firstAcc.id || 'preview-traveler',
+        role: 'traveler',
+        login: firstAcc.login || '',
+        firstName,
+        lastName: (firstAcc.lastName || '').trim(),
+        displayName,
+        dossierRef,
+        assignedTripIds: [tripId],
+        isAdminPreview: true,
+        isDemoProfile: false
+      },
+      personalization: Object.assign({ tripId, dossierRef }, entry)
+    };
+  }
+
+  return buildFallbackDupontPreview(tripObj);
+}
+
+function installAdminPreviewAuthShim(previewSession, previewPersonalization, targetTripId) {
+  const orig = window.GirardotAuth || {};
+  window.GirardotAuth = Object.assign({}, orig, {
+    getSession: () => previewSession,
+    getSessionTripPersonalization: (id) => (previewPersonalization && (!id || id === targetTripId) ? previewPersonalization : null),
+    isTripProtected: async () => false,
+    canSessionAccessTrip: () => true
+  });
+}
+
+function mountAdminPreviewBanner(previewSession) {
+  const mainEl = document.querySelector('.app-container main');
+  if (!mainEl) return;
+  let bar = document.getElementById('admin-preview-banner');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'admin-preview-banner';
+    bar.style.cssText = 'margin:10px 14px 4px; padding:9px 12px; border-radius:12px; background:linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%); border:1px solid #f59e0b; color:#92400e; display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:0.78rem; box-shadow:0 2px 8px rgba(180,83,9,0.08);';
+    mainEl.prepend(bar);
+  }
+  const sourceLabel = (previewSession && previewSession.isDemoProfile)
+    ? 'Profil exemple « Dupont » (aucun voyageur encore inscrit)'
+    : '1er client enregistré dans Voyageurs & Accès';
+  const name = (previewSession && previewSession.displayName) ? previewSession.displayName : 'M. et Mme Dupont';
+  bar.innerHTML = `
+    <div style="display:flex; align-items:center; gap:8px; flex:1; min-width:0;">
+      <i class="fa-solid fa-eye" style="color:#d97706; flex-shrink:0;"></i>
+      <span><strong>Prévisualisation personnalisée :</strong> ${escapeClientHtml(name)} <span style="opacity:0.85;">— ${escapeClientHtml(sourceLabel)}</span></span>
+    </div>
+    <button type="button" onclick="this.parentElement.remove()" style="background:white; border:1px solid #fcd34d; color:#92400e; border-radius:6px; padding:2px 8px; font-size:0.72rem; font-weight:700; cursor:pointer;">Masquer</button>
+  `;
+}
+
 // Initialize Application
 document.addEventListener('DOMContentLoaded', async () => {
   // 1. Initialiser la navigation par onglets EN PREMIER pour garantir l'interactivité quoi qu'il arrive
@@ -1089,15 +1207,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // 2. Charger le registre d'accès et détecter le mode portail / session
+  let loadedRegistry = null;
   if (window.GirardotAuth) {
-    await window.GirardotAuth.loadRegistry();
+    loadedRegistry = await window.GirardotAuth.loadRegistry();
   }
   const urlParams = new URLSearchParams(window.location.search);
   const urlId = urlParams.get('id');
   const urlTrip = urlParams.get('trip');
   const forceLogin = urlParams.get('login') === '1';
   const forcePortal = urlParams.get('portal') === '1';
-  const session = window.GirardotAuth ? window.GirardotAuth.getSession() : null;
+  let session = window.GirardotAuth ? window.GirardotAuth.getSession() : null;
 
   let initialExplicitId = null;
   let showPortalAfterBoot = false;
@@ -1116,6 +1235,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // 3. Charger les données du voyage (IndexedDB-First)
   await loadTripDataAsync(initialExplicitId);
+
+  // 3bis. Mode prévisualisation personnalisée depuis l'Admin (?preview=1)
+  if (isAdminPreviewMode()) {
+    const previewProfile = resolveAdminPreviewProfile(currentTrip, loadedRegistry);
+    session = previewProfile.session;
+    installAdminPreviewAuthShim(previewProfile.session, previewProfile.personalization, currentTrip ? currentTrip.id : '');
+    mountAdminPreviewBanner(previewProfile.session);
+  }
 
   // 4. Contrôle d'accès hybride : si le voyage exige une authentification
   const isProtected = window.GirardotAuth

@@ -86,6 +86,9 @@ document.addEventListener('DOMContentLoaded', () => {
   populateForm();
   updateShareLink();
   updateGitHubStatusIndicator();
+  if (window.GirardotAdminAccess && typeof window.GirardotAdminAccess.ensureAdminRegistryLoaded === 'function') {
+    window.GirardotAdminAccess.ensureAdminRegistryLoaded(false).catch(() => {});
+  }
 });
 
 // Récupération de l'index des voyages enregistrés
@@ -4171,6 +4174,118 @@ function updateShareLink() {
     };
   }
 }
+
+const ADMIN_PREVIEW_PROFILE_KEY = 'girardot_admin_preview_profile';
+
+function buildAdminPreviewProfileForTrip(tripObj) {
+  const tripId = (tripObj && tripObj.id) ? String(tripObj.id) : '';
+  const snap = (window.GirardotAdminAccess && typeof window.GirardotAdminAccess.getRegistrySnapshot === 'function')
+    ? window.GirardotAdminAccess.getRegistrySnapshot()
+    : null;
+
+  const travelers = (snap && Array.isArray(snap.travelerAccounts) && tripId)
+    ? snap.travelerAccounts.filter(acc => acc && acc.active !== false && Array.isArray(acc.trips) && acc.trips.some(t => t.tripId === tripId))
+    : [];
+
+  if (travelers.length > 0) {
+    const firstAcc = travelers[0];
+    const entry = firstAcc.trips.find(t => t.tripId === tripId) || {};
+    const displayName = (firstAcc.displayName || [firstAcc.firstName, firstAcc.lastName].filter(Boolean).join(' ') || 'Voyageur').trim();
+    const firstName = (firstAcc.firstName || displayName.split(/\s+/)[0] || 'Voyageur').trim();
+    const dossierRef = (entry.dossierRef || firstAcc.dossierRef || '').trim();
+
+    return {
+      session: {
+        userId: firstAcc.id || 'preview-traveler',
+        role: 'traveler',
+        login: firstAcc.login || '',
+        firstName,
+        lastName: (firstAcc.lastName || '').trim(),
+        displayName,
+        dossierRef,
+        assignedTripIds: [tripId],
+        isAdminPreview: true,
+        isDemoProfile: false
+      },
+      personalization: {
+        tripId,
+        dossierRef,
+        pickupPoint: entry.pickupPoint || '',
+        pickupTime: entry.pickupTime || '',
+        seatNumber: entry.seatNumber || '',
+        cabinNumber: entry.cabinNumber || '',
+        roomNumber: entry.roomNumber || '',
+        options: Array.isArray(entry.options) ? entry.options : [],
+        personalDocs: Array.isArray(entry.personalDocs) ? entry.personalDocs : []
+      }
+    };
+  }
+
+  const isCruise = Boolean(tripObj && tripObj.isCruise);
+  return {
+    session: {
+      userId: 'preview-dupont',
+      role: 'traveler',
+      login: 'dupont@exemple.fr',
+      firstName: 'Dupont',
+      lastName: 'Dupont',
+      displayName: 'M. et Mme Dupont',
+      dossierRef: 'APERCU-001',
+      assignedTripIds: tripId ? [tripId] : [],
+      isAdminPreview: true,
+      isDemoProfile: true
+    },
+    personalization: {
+      tripId,
+      dossierRef: 'APERCU-001',
+      pickupPoint: 'Agence Voyages Girardot (Chalon-sur-Saône)',
+      pickupTime: '06h30',
+      seatNumber: isCruise ? '' : '12A / 12B',
+      cabinNumber: isCruise ? 'Pont 8 — Cabine 8142' : '',
+      roomNumber: isCruise ? '' : 'Chambre Double',
+      options: [],
+      personalDocs: []
+    }
+  };
+}
+
+function openClientPreviewFromAdmin(event) {
+  if (event && typeof event.preventDefault === 'function') {
+    event.preventDefault();
+  }
+
+  const titleEl = document.getElementById('adm-title');
+  if (titleEl && titleEl.value.trim()) {
+    if (typeof syncFormDataIntoTrip === 'function' && syncFormDataIntoTrip()) {
+      saveTripToCatalogAndStorage(tripData);
+      renderTripSelectorOptions();
+      updateShareLink();
+    }
+  }
+
+  const activeTrip = (typeof tripData !== 'undefined' && tripData) ? tripData : null;
+  const tripId = (activeTrip && activeTrip.id && activeTrip.id !== '__blank__') ? activeTrip.id : '';
+  const profile = buildAdminPreviewProfileForTrip(activeTrip || { id: tripId });
+
+  try {
+    localStorage.setItem(ADMIN_PREVIEW_PROFILE_KEY, JSON.stringify({
+      tripId,
+      session: profile.session,
+      personalization: profile.personalization,
+      createdAt: Date.now()
+    }));
+  } catch (e) {
+    console.warn('Sauvegarde aperçu client impossible:', e);
+  }
+
+  const previewUrl = tripId
+    ? `index.html?id=${encodeURIComponent(tripId)}&preview=1`
+    : 'index.html?preview=1';
+  window.open(previewUrl, '_blank');
+  return false;
+}
+
+window.openClientPreviewFromAdmin = openClientPreviewFromAdmin;
 
 // -----------------------------------------------------------------------------
 // MODULE DE RECHERCHE & PROPOSITION DE PHOTOS LIBRES (Wikimedia Commons)
