@@ -1548,10 +1548,14 @@
 
   function getActiveClientShareLinkForEmail() {
     const inputEl = typeof document !== 'undefined' ? document.getElementById('client-share-link') : null;
-    if (inputEl && inputEl.value && /^https?:\/\//i.test(inputEl.value.trim())) {
-      return inputEl.value.trim();
+    const rawInput = inputEl && inputEl.value ? inputEl.value.trim() : '';
+    const isShortPublicUrl = /^https?:\/\//i.test(rawInput)
+      && !/^https?:\/\/(?:localhost|127\.0\.0\.1)(?:[:/]|$)/i.test(rawInput)
+      && !/[?&]trip=/i.test(rawInput);
+    if (isShortPublicUrl) {
+      return rawInput;
     }
-    if (typeof tripData !== 'undefined' && tripData && tripData.id) {
+    if (typeof tripData !== 'undefined' && tripData && tripData.id && tripData.id !== '__blank__') {
       return `${getBasePublicSiteUrl()}/index.html?id=${encodeURIComponent(tripData.id)}`;
     }
     return `${getBasePublicSiteUrl()}/index.html`;

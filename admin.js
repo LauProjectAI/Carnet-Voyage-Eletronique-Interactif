@@ -4114,14 +4114,40 @@ function resetToDefaultData() {
 }
 
 // Generate share links (Client & Conducteur)
-function updateShareLink() {
-  const jsonString = JSON.stringify(tripData);
-  const encoded = btoa(unescape(encodeURIComponent(jsonString)));
-  
-  // 1. Lien Voyageur (Client)
-  const clientBasePath = window.location.href.replace('admin.html', 'index.html');
-  const fullShareUrl = `${clientBasePath.split('?')[0]}?trip=${encoded}`;
+function getPublicShareBaseUrl() {
+  if (typeof getGitHubConfig === 'function') {
+    const cfg = getGitHubConfig();
+    const parts = (cfg.repo || '').split('/');
+    const owner = (parts[0] || 'lauprojectai').toLowerCase();
+    const repoName = parts[1] || 'Carnet-Voyage-Eletronique-Interactif';
+    return `https://${owner}.github.io/${repoName}`;
+  }
+  return 'https://lauprojectai.github.io/Carnet-Voyage-Eletronique-Interactif';
+}
 
+function updateShareLink() {
+  const tripId = (typeof tripData !== 'undefined' && tripData && tripData.id && tripData.id !== '__blank__')
+    ? String(tripData.id).trim()
+    : '';
+
+  let fullShareUrl;
+  let fullDriverUrl;
+
+  if (tripId) {
+    const baseUrl = getPublicShareBaseUrl();
+    const encodedId = encodeURIComponent(tripId);
+    fullShareUrl = `${baseUrl}/index.html?id=${encodedId}`;
+    fullDriverUrl = `${baseUrl}/conducteur.html?id=${encodedId}`;
+  } else {
+    const jsonString = JSON.stringify(tripData);
+    const encoded = btoa(unescape(encodeURIComponent(jsonString)));
+    const clientBasePath = window.location.href.replace('admin.html', 'index.html');
+    const driverBasePath = window.location.href.replace('admin.html', 'conducteur.html');
+    fullShareUrl = `${clientBasePath.split('?')[0]}?trip=${encoded}`;
+    fullDriverUrl = `${driverBasePath.split('?')[0]}?trip=${encoded}`;
+  }
+
+  // 1. Lien Voyageur (Client)
   const linkInput = document.getElementById('client-share-link');
   if (linkInput) linkInput.value = fullShareUrl;
 
@@ -4131,13 +4157,14 @@ function updateShareLink() {
   const copyBtn = document.getElementById('copy-share-btn');
   if (copyBtn) {
     copyBtn.onclick = () => {
-      navigator.clipboard.writeText(fullShareUrl).then(() => {
+      const valueToCopy = (linkInput && linkInput.value) ? linkInput.value : fullShareUrl;
+      navigator.clipboard.writeText(valueToCopy).then(() => {
         const feedback = document.getElementById('copy-feedback');
         if (feedback) {
           feedback.innerText = 'Lien client copié !';
           setTimeout(() => { feedback.innerText = ''; }, 3000);
         }
-      }).catch(err => {
+      }).catch(() => {
         if (linkInput) {
           linkInput.select();
           document.execCommand('copy');
@@ -4147,9 +4174,6 @@ function updateShareLink() {
   }
 
   // 2. Lien Dossier Conducteur & Accompagnateur
-  const driverBasePath = window.location.href.replace('admin.html', 'conducteur.html');
-  const fullDriverUrl = `${driverBasePath.split('?')[0]}?trip=${encoded}`;
-
   const driverInput = document.getElementById('driver-share-link');
   if (driverInput) driverInput.value = fullDriverUrl;
 
@@ -4159,13 +4183,14 @@ function updateShareLink() {
   const copyDriverBtn = document.getElementById('copy-driver-share-btn');
   if (copyDriverBtn) {
     copyDriverBtn.onclick = () => {
-      navigator.clipboard.writeText(fullDriverUrl).then(() => {
+      const valueToCopy = (driverInput && driverInput.value) ? driverInput.value : fullDriverUrl;
+      navigator.clipboard.writeText(valueToCopy).then(() => {
         const feedback = document.getElementById('copy-driver-feedback');
         if (feedback) {
           feedback.innerText = 'Lien conducteur copié !';
           setTimeout(() => { feedback.innerText = ''; }, 3000);
         }
-      }).catch(err => {
+      }).catch(() => {
         if (driverInput) {
           driverInput.select();
           document.execCommand('copy');
