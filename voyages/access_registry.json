@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-01T10:29:22.737Z",
+  "updatedAt": "2026-12-10T11:35:49.831Z",
   "tripsAccess": {
     "canada-etats-unis": {
       "requireAuth": false
@@ -15,7 +15,7 @@
       "requireAuth": true
     },
     "laponie-au-pays-du-pere-noel": {
-      "requireAuth": false
+      "requireAuth": true
     }
   },
   "staffAccounts": [
