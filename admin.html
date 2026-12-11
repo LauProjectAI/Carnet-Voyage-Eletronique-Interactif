@@ -7,10 +7,8 @@
   <link rel="icon" type="image/svg+xml" href="icon-girardot.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" href="assets/vendor/fonts/archivo.css">
+  <link rel="stylesheet" href="assets/vendor/fontawesome/css/all.min.css" />
   <link rel="stylesheet" href="style.css">
   <style>
     .admin-body {
@@ -1177,11 +1175,11 @@
     </div>
   </div>
 
-  <!-- PDF.js CDN pour extraction de texte côté client -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- PDF.js local pour extraction de texte côté client -->
+  <script src="assets/vendor/pdfjs/pdf.min.js"></script>
   <script>
     if (window.pdfjsLib) {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'assets/vendor/pdfjs/pdf.worker.min.js';
     }
   </script>
   <script src="storage_service.js"></script>

@@ -824,7 +824,9 @@ function openDriverDocDetails(docId) {
   
   if (doc.qrCode) {
     qrBox.style.display = 'block';
-    qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(doc.qrCode)}&color=2-132-199`;
+    qrImg.src = typeof window.generateLocalQrDataUrl === 'function'
+      ? window.generateLocalQrDataUrl(doc.qrCode, { color: '#0284c7', size: 240 })
+      : '';
     qrText.innerText = doc.qrCode;
   } else {
     qrBox.style.display = 'none';

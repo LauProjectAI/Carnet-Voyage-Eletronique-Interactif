@@ -1,13 +1,15 @@
-const CACHE_NAME = 'carnet-girardot-v43';
+const CACHE_NAME = 'carnet-girardot-v44';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './admin.html',
   './conducteur.html',
+  './qrcode.html',
   './style.css',
   './storage_service.js',
   './auth_service.js',
   './admin_access.js',
+  './qr_local.js',
   './app.js',
   './carnet_export.js',
   './admin.js',
@@ -22,10 +24,23 @@ const ASSETS_TO_CACHE = [
   './logo-groupe-girardot.svg',
   './icon-192.png',
   './icon-512.png',
-  'https://fonts.googleapis.com/css2?family=Archivo:wght@300;400;500;600;700;800&display=swap',
-  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
-  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
-  'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css'
+  './assets/vendor/fonts/archivo.css',
+  './assets/vendor/fonts/archivo-1.woff2',
+  './assets/vendor/fonts/archivo-2.woff2',
+  './assets/vendor/fonts/archivo-3.woff2',
+  './assets/vendor/leaflet/leaflet.css',
+  './assets/vendor/leaflet/leaflet.js',
+  './assets/vendor/leaflet/images/marker-icon.png',
+  './assets/vendor/leaflet/images/marker-icon-2x.png',
+  './assets/vendor/leaflet/images/marker-shadow.png',
+  './assets/vendor/leaflet/images/layers.png',
+  './assets/vendor/leaflet/images/layers-2x.png',
+  './assets/vendor/fontawesome/css/all.min.css',
+  './assets/vendor/fontawesome/webfonts/fa-solid-900.woff2',
+  './assets/vendor/fontawesome/webfonts/fa-regular-400.woff2',
+  './assets/vendor/fontawesome/webfonts/fa-brands-400.woff2',
+  './assets/vendor/fontawesome/webfonts/fa-v4compatibility.woff2',
+  './assets/vendor/qrcode.min.js'
 ];
 
 self.addEventListener('install', (event) => {

@@ -13,13 +13,11 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Carnet Girardot">
   <meta name="referrer" content="no-referrer-when-downgrade">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/vendor/fonts/archivo.css">
   <!-- Leaflet CSS -->
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css" />
   <!-- Font Awesome -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" href="assets/vendor/fontawesome/css/all.min.css" />
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -302,6 +300,35 @@
         <div id="flights-container" style="margin-top:20px;"></div>
         <div id="hotels-container" style="margin-top:20px;"></div>
         <div id="practical-container" style="margin-top:20px;"></div>
+
+        <!-- MENTION RGPD & CONFIDENTIALITÉ -->
+        <div id="rgpd-privacy-card" style="margin-top:22px; margin-bottom:16px; background:#f8fafc; border:1px solid #e2e8f0; border-left:4px solid var(--primary-green, #144534); border-radius:14px; padding:16px 18px; color:#334155;">
+          <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
+            <div style="width:32px; height:32px; border-radius:8px; background:rgba(20,69,52,0.1); color:var(--primary-dark, #144534); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+              <i class="fa-solid fa-shield-halved"></i>
+            </div>
+            <div>
+              <h3 style="margin:0; font-size:0.98rem; font-weight:800; color:var(--primary-dark, #144534);">Confidentialité &amp; Données personnelles (RGPD)</h3>
+              <div style="font-size:0.74rem; color:#64748b;">Vos pièces et souvenirs restent uniquement sur votre appareil</div>
+            </div>
+          </div>
+          <p style="margin:0 0 10px; font-size:0.82rem; line-height:1.5; color:#475569;">
+            Ce carnet numérique fonctionne sans cookie publicitaire ni outil de suivi. Les documents personnels (passeport, billets scannés) et photos souvenirs ajoutés dans votre espace sont stockés <strong>exclusivement sur votre téléphone ou ordinateur</strong> et ne sont jamais transmis à nos serveurs ni à des tiers.
+          </p>
+          <details style="font-size:0.8rem; line-height:1.55; color:#475569; background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:10px 12px;">
+            <summary style="cursor:pointer; font-weight:700; color:var(--primary-dark, #144534); list-style:none; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+              <span><i class="fa-solid fa-circle-info" style="color:var(--accent-gold, #c9a25e); margin-right:6px;"></i>Consulter la notice d'information complète (Art. 13 &amp; 14 RGPD)</span>
+              <i class="fa-solid fa-chevron-down" style="font-size:0.72rem; color:#64748b;"></i>
+            </summary>
+            <div style="margin-top:10px; padding-top:10px; border-top:1px solid #f1f5f9; display:flex; flex-direction:column; gap:8px;">
+              <div><strong>Responsable du traitement :</strong> Voyages Girardot — <a href="mailto:contact@voyages-girardot.com" style="color:var(--primary-dark, #144534); font-weight:600;">contact@voyages-girardot.com</a>.</div>
+              <div><strong>Finalité &amp; base légale :</strong> mise à disposition de votre programme, de vos contacts utiles et de vos informations logistiques dans le cadre de l'exécution de votre contrat de voyage (art. 6.1.b RGPD).</div>
+              <div><strong>Stockage local &amp; coffre-fort :</strong> vos notes personnelles, cases cochées, pièces d'identité importées et photos souvenirs sont enregistrés localement dans votre navigateur (<code>IndexedDB</code> / <code>localStorage</code>). Ils ne sont pas inclus lorsque vous téléchargez la copie souvenir du carnet.</div>
+              <div><strong>Absence de traceurs :</strong> aucun cookie publicitaire ou analytique n'est déposé. Les polices, icônes et QR codes sont générés et hébergés localement sans appel à des régies tierces. Seul l'affichage de la carte (OpenStreetMap) et de la météo (Open-Meteo) sollicite une connexion Internet lors de la consultation.</div>
+              <div><strong>Conservation &amp; exercice de vos droits :</strong> l'accès en ligne au dossier est supprimé à l'issue du voyage (vous pouvez toutefois conserver votre copie numérique locale <code>.html</code>). Vous disposez des droits d'accès, de rectification, d'effacement et d'opposition en écrivant à <a href="mailto:contact@voyages-girardot.com" style="color:var(--primary-dark, #144534); font-weight:600;">contact@voyages-girardot.com</a>, ainsi que du droit d'introduire une réclamation auprès de la CNIL (<a href="https://www.cnil.fr" target="_blank" rel="noopener noreferrer" style="color:var(--primary-dark, #144534);">www.cnil.fr</a>).</div>
+            </div>
+          </details>
+        </div>
       </section>
 
     </main>
@@ -525,8 +552,10 @@
 
   </div>
 
-  <!-- Leaflet JS -->
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Leaflet JS & QR Code Local -->
+  <script src="assets/vendor/leaflet/leaflet.js"></script>
+  <script src="assets/vendor/qrcode.min.js"></script>
+  <script src="qr_local.js"></script>
   <!-- Data & Application Logic -->
   <script src="storage_service.js"></script>
   <script src="voyages/index_voyages.js"></script>

@@ -4,9 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Flashez pour tester sur Smartphone — Voyages Girardot</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/vendor/fonts/archivo.css">
   <style>
     body {
       margin: 0;
@@ -106,10 +104,10 @@
     </p>
 
     <div class="qr-wrapper">
-      <img src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=http://192.168.0.42:8080/&color=14-69-52" alt="QR Code d'accès smartphone" class="qr-img">
+      <img id="local-access-qr-img" src="" alt="QR Code d'accès smartphone" class="qr-img">
     </div>
 
-    <div class="url-box">http://192.168.0.42:8080/</div>
+    <div id="local-access-url-box" class="url-box">http://192.168.0.42:8080/</div>
 
     <div class="instructions">
       <strong>📱 Instructions :</strong><br>
@@ -120,6 +118,22 @@
 
     <a href="index.html" class="btn-pc">Ouvrir sur ce PC</a>
   </div>
+
+  <script src="assets/vendor/qrcode.min.js"></script>
+  <script src="qr_local.js"></script>
+  <script>
+    (function () {
+      var targetUrl = (window.location.protocol === 'http:' || window.location.protocol === 'https:')
+        ? (window.location.origin + '/')
+        : 'http://192.168.0.42:8080/';
+      var urlBox = document.getElementById('local-access-url-box');
+      if (urlBox) urlBox.textContent = targetUrl;
+      var img = document.getElementById('local-access-qr-img');
+      if (img && typeof window.generateLocalQrDataUrl === 'function') {
+        img.src = window.generateLocalQrDataUrl(targetUrl, { color: '#144534', size: 240 });
+      }
+    })();
+  </script>
 
 </body>
 </html>

@@ -1618,7 +1618,9 @@ function openQrModal(title, qrContent) {
   const modal = document.getElementById('qr-modal');
   document.getElementById('qr-modal-title').innerText = title;
   const qrImg = document.getElementById('qr-modal-img');
-  qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(qrContent)}&color=20-69-52`;
+  qrImg.src = typeof window.generateLocalQrDataUrl === 'function'
+    ? window.generateLocalQrDataUrl(qrContent, { color: '#144534', size: 220 })
+    : '';
   modal.classList.add('open');
 }
 
@@ -5512,7 +5514,9 @@ function viewClientDocDetails(docId, focusQr = false) {
   // QR Code
   if (doc.qrCode) {
     qrBox.style.display = 'block';
-    qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(doc.qrCode)}&color=2-132-199`;
+    qrImg.src = typeof window.generateLocalQrDataUrl === 'function'
+      ? window.generateLocalQrDataUrl(doc.qrCode, { color: '#0284c7', size: 240 })
+      : '';
     qrText.innerText = doc.qrCode;
   } else {
     qrBox.style.display = 'none';
